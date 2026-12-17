@@ -212,7 +212,7 @@ function place(p) { const km = distKm(CFG.lat, CFG.lon, p.lat, p.lon), brg = bea
 
 /* The free flight feeds don't let web pages read them directly, so live data goes through a small
    relay (proxy/worker.js on Cloudflare). Set its address in PROXY below, or with ?proxy=… in the link. */
-const PROXY = '';
+const PROXY = 'https://sky-relay.j8j7n86zch.workers.dev';
 const relay = (q.get('proxy') || PROXY).replace(/\/$/, '');
 const FEEDS = [
   ...(relay ? [(la, lo, nm) => `${relay}/?lat=${la}&lon=${lo}&nm=${nm}`] : []),
