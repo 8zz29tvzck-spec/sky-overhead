@@ -7,7 +7,8 @@
 const ALLOWED_ORIGINS = ['https://8zz29tvzck-spec.github.io'];
 
 const FEEDS = [
-  (la, lo, nm) => `https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/${nm}`, // 1 request/s, no daily cap
+  (la, lo, nm) => `https://api.adsb.one/v2/point/${la}/${lo}/${nm}`,              // 1 request/s
+  (la, lo, nm) => `https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/${nm}`, // no daily cap
   (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`,              // 500 requests/day
 ];
 
@@ -36,16 +37,17 @@ export default {
     const hit = await cache.match(key);
     if (hit) return new Response(hit.body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Feed': hit.headers.get('X-Feed') || '' } });
 
+    const problems = [];
     for (let i = 0; i < FEEDS.length; i++) {
       try {
         const r = await fetch(FEEDS[i](la, lo, nm), { headers: { 'User-Agent': 'sky-overhead display (personal)' } });
-        if (!r.ok) continue;
+        if (!r.ok) { problems.push(`feed ${i}: HTTP ${r.status}`); continue; }
         const j = await r.json();
         const body = JSON.stringify({ ac: j.ac || j.aircraft || [], feed: i });
         ctx.waitUntil(cache.put(key, new Response(body, { headers: { 'Cache-Control': 'max-age=5', 'X-Feed': String(i) } })));
         return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Feed': String(i) } });
-      } catch (e) { /* try the next feed */ }
+      } catch (e) { problems.push(`feed ${i}: ${e.message}`); }
     }
-    return new Response(JSON.stringify({ error: 'All flight feeds are unavailable' }), { status: 502, headers: { ...cors, 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ error: 'All flight feeds are unavailable', problems }), { status: 502, headers: { ...cors, 'Content-Type': 'application/json' } });
   },
 };
