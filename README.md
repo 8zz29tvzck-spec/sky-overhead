@@ -8,4 +8,4 @@ The page has no built-in location. Add yours to the link:
 
 Other options: `radius` (nautical miles, default 15), `demo=1` (sample planes), `theme=day|night` (default switches by Sydney time).
 
-Data: [adsb.lol](https://api.adsb.lol) for positions, [adsbdb](https://www.adsbdb.com) for routes. Both free, no key. Routes are crowd-sourced, so some will be wrong. Aircraft photos come from [Planespotters.net](https://www.planespotters.net) by registration, shown unmodified with the photographer credited and linked.
+Data: [adsb.lol](https://api.adsb.lol) for positions, with [airplanes.live](https://airplanes.live) and [adsb.fi](https://adsb.fi) as fallbacks, [adsbdb](https://www.adsbdb.com) for routes. Both free, no key. Routes are crowd-sourced, so some will be wrong. Aircraft photos come from [Planespotters.net](https://www.planespotters.net) by registration, shown unmodified with the photographer credited and linked.

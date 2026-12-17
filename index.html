@@ -22,7 +22,8 @@
     --bg: #0b0c0f; --ink: #f1f2f4; --ink-2: #9097a2; --tile: #1d2027; --tile-ink: #f1f2f4; --tile-seam: rgba(0,0,0,.45);
     --line: rgba(241,242,244,.10); --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --shade: #15171c;
   }
-  @media (max-aspect-ratio: 5/4) { :root { --k: min(205vw, 100vh); --pad: max(16px, calc(var(--k) * .028)); } }
+  /* Landscape is the only layout. Held upright, the frame turns sideways to fill the screen. */
+  @media (max-aspect-ratio: 1/1) { :root { --k: min(100vh, 166.667vw); --k: min(100dvh, 166.667vw); } }
 
   * { box-sizing: border-box; min-width: 0; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
@@ -71,7 +72,6 @@
   #pic { position: relative; min-height: 0; container-type: size; }
   #pic > * { position: absolute; inset: 0; margin: auto; }
   #shot { width: min(100cqw, 200cqh); height: min(50cqw, 100cqh); }
-  @media (max-aspect-ratio: 5/4) { #shot { width: min(100cqw, 150cqh); height: min(66.667cqw, 100cqh); } }
   #shot img { width: 100%; height: 100%; object-fit: cover; border-radius: calc(var(--k) * .012); display: block; }
   #pic svg { width: min(92cqw, 330cqh); height: auto; max-height: 100%; }
   #notice { height: max-content; }
@@ -93,11 +93,12 @@
   #next { margin-left: auto; font-size: calc(var(--k) * .016); color: var(--ink-2); text-align: right; }
   #next b { color: var(--ink); font-weight: 600; }
 
-  @media (max-aspect-ratio: 5/4) {
-    #app { grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 18px; }
-    header { font-size: 14px; }
-    #next { margin-left: 0; text-align: left; flex-basis: 100%; font-size: 14px; }
-    #desc, .city { font-size: 15px; }
+  @media (max-aspect-ratio: 1/1) {
+    #app {
+      inset: auto; top: 0; left: 100vw; width: 100vh; width: 100dvh; height: 100vw;
+      transform-origin: top left; transform: rotate(90deg);
+      padding: calc(env(safe-area-inset-left) + var(--pad) * .8) calc(env(safe-area-inset-top) + var(--pad)) calc(env(safe-area-inset-right) + var(--pad) * .8) calc(env(safe-area-inset-bottom) + var(--pad));
+    }
   }
   @media (prefers-reduced-motion: reduce) { .flap b.flip { animation: none; } #compass path { transition: none; } }
 </style>
@@ -209,11 +210,31 @@ const getPhoto = (hex, reg) => cached('p:' + (hex || reg), async () => {
 
 function place(p) { const km = distKm(CFG.lat, CFG.lon, p.lat, p.lon), brg = bearing(CFG.lat, CFG.lon, p.lat, p.lon); return { ...p, km, brg, dir: point(brg) }; }
 
+const FEEDS = [
+  (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`,
+  (la, lo, nm) => `https://api.airplanes.live/v2/point/${la}/${lo}/${nm}`,
+  (la, lo, nm) => `https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/${nm}`,
+];
+let feed = 0;
+async function fetchFeed() {
+  let err;
+  for (let i = 0; i < FEEDS.length; i++) {
+    const f = (feed + i) % FEEDS.length;
+    try {
+      const r = await fetch(FEEDS[f](CFG.lat, CFG.lon, CFG.radiusNm), { cache: 'no-store' });
+      if (!r.ok) throw new Error('feed ' + f + ': ' + r.status);
+      const j = await r.json();
+      feed = f;
+      return { ac: j.ac || j.aircraft || [] };
+    } catch (e) { err = e; }
+  }
+  throw err;
+}
+
 async function fetchPlanes() {
   if (CFG.demo) return demoPlanes();
-  const r = await fetch(`https://api.adsb.lol/v2/point/${CFG.lat}/${CFG.lon}/${CFG.radiusNm}`, { cache: 'no-store' });
-  if (!r.ok) throw new Error('adsb.lol ' + r.status);
-  const j = await r.json();
+  // Three free feeds with the same data format: try the one that worked last, then the others.
+  const j = await fetchFeed();
   return (j.ac || [])
     .filter(a => a.lat != null && a.lon != null && typeof a.alt_baro === 'number' && a.alt_baro > 200)
     .map(a => place({ hex: a.hex, callsign: (a.flight || '').trim(), type: a.t || '', reg: a.r || '', altFt: a.alt_baro, kt: a.gs ?? 0, lat: a.lat, lon: a.lon }))
