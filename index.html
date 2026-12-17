@@ -210,12 +210,13 @@ const getPhoto = (hex, reg) => cached('p:' + (hex || reg), async () => {
 
 function place(p) { const km = distKm(CFG.lat, CFG.lon, p.lat, p.lon), brg = bearing(CFG.lat, CFG.lon, p.lat, p.lon); return { ...p, km, brg, dir: point(brg) }; }
 
-/* Three free feeds with the same data format. adsb.lol allows only 500 requests a day per address,
-   so it is the last resort; a feed that says "too many requests" rests for an hour. */
+/* The free flight feeds don't let web pages read them directly, so live data goes through a small
+   relay (proxy/worker.js on Cloudflare). Set its address in PROXY below, or with ?proxy=… in the link. */
+const PROXY = '';
+const relay = (q.get('proxy') || PROXY).replace(/\/$/, '');
 const FEEDS = [
-  (la, lo, nm) => `https://api.airplanes.live/v2/point/${la}/${lo}/${nm}`,
-  (la, lo, nm) => `https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/${nm}`,
-  (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`,
+  ...(relay ? [(la, lo, nm) => `${relay}/?lat=${la}&lon=${lo}&nm=${nm}`] : []),
+  (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`,   // direct, in case it ever allows pages
 ];
 const restUntil = FEEDS.map(() => 0);
 let feed = 0;
@@ -231,7 +232,7 @@ async function fetchFeed() {
       const j = await r.json();
       feed = f;
       return { ac: j.ac || j.aircraft || [] };
-    } catch (e) { err = e; if (!restUntil[f] || Date.now() > restUntil[f]) restUntil[f] = Date.now() + 60e3; }
+    } catch (e) { err = e; if (Date.now() > restUntil[f]) restUntil[f] = Date.now() + 60e3; }
   }
   throw err;
 }
@@ -352,7 +353,7 @@ async function tick() {
     console.warn(e); failures++;
     if (!lastOk && !CFG.demo) {
       if (inFrame) { CFG.demo = true; $('place').textContent += ' · preview with sample planes'; await render(demoPlanes()); }
-      else { shownHex = null; showEmpty("Can't reach flight data", 'Check the internet connection. Trying again every 10 seconds.'); }
+      else { shownHex = null; showEmpty("Can't reach flight data", relay ? 'Check the internet connection. Trying again every 10 seconds.' : 'Live data needs the flight data relay to be set up. Add ?demo=1 to see sample planes.'); }
     }
   }
   setStatus();

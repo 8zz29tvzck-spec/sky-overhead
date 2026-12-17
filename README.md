@@ -8,4 +8,14 @@ The page has no built-in location. Add yours to the link:
 
 Other options: `radius` (nautical miles, default 15), `demo=1` (sample planes), `theme=day|night` (default switches by Sydney time).
 
-Data: [airplanes.live](https://airplanes.live) for positions, with [adsb.fi](https://adsb.fi) and [adsb.lol](https://api.adsb.lol) (500 requests a day) as fallbacks, [adsbdb](https://www.adsbdb.com) for routes. Both free, no key. Routes are crowd-sourced, so some will be wrong. Aircraft photos come from [Planespotters.net](https://www.planespotters.net) by registration, shown unmodified with the photographer credited and linked.
+Data: [adsb.fi](https://adsb.fi) for positions, with [adsb.lol](https://api.adsb.lol) (500 requests a day) as a fallback, and [adsbdb](https://www.adsbdb.com) for routes. All free, no key. Routes are crowd-sourced, so some will be wrong. Aircraft photos come from [Planespotters.net](https://www.planespotters.net) by registration, shown unmodified with the photographer credited and linked.
+
+## Live data relay
+
+The flight feeds don't let web pages read them directly, so live data goes through a small Cloudflare Worker (free plan is plenty).
+
+1. In Cloudflare, create a Worker from the Hello World template and deploy it.
+2. Edit its code, replace everything with [`proxy/worker.js`](proxy/worker.js), and deploy again.
+3. Put the Worker's address (e.g. `https://sky-relay.yourname.workers.dev`) in `PROXY` in `index.html`, or add `&proxy=<address>` to your link.
+
+The Worker only answers this site, and shares one feed request between viewers every 5 seconds.
