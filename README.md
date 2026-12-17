@@ -1,6 +1,6 @@
 # Sky overhead
 
-A live plane-spotting display for a phone Home Screen or an 800×480 wall frame. Shows nearby aircraft on a minimal radar and lists the two nearest with route, airline, type, altitude and distance.
+A live plane-spotting display for a phone Home Screen or an 800×480 wall frame. Shows the nearest aircraft with split-flap airport codes, a photo of that exact airframe in its real livery, and altitude, speed and distance.
 
 The page has no built-in location. Add yours to the link:
 
@@ -8,4 +8,4 @@ The page has no built-in location. Add yours to the link:
 
 Other options: `radius` (nautical miles, default 15), `demo=1` (sample planes), `theme=day|night` (default switches by Sydney time).
 
-Data: [adsb.lol](https://api.adsb.lol) for positions, [adsbdb](https://www.adsbdb.com) for routes. Both free, no key. Routes are crowd-sourced, so some will be wrong.
+Data: [adsb.lol](https://api.adsb.lol) for positions, [adsbdb](https://www.adsbdb.com) for routes. Both free, no key. Routes are crowd-sourced, so some will be wrong. Aircraft photos come from [Planespotters.net](https://www.planespotters.net) by registration, shown unmodified with the photographer credited and linked.
