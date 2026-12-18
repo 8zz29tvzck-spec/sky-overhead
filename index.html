@@ -137,9 +137,14 @@ const CFG = {
   theme: q.get('theme'),       // 'day' | 'night' | null (auto by Sydney time)
 };
 
-const AIRLINES = { QFA:'#e0001b', QLK:'#e0001b', VOZ:'#c8102e', JST:'#ff5a00', RXA:'#c8102e', SIA:'#1b3a8c', ANZ:'#26292c',
-  UAE:'#d71921', QTR:'#5c0f3c', CPA:'#00675a', THA:'#5b2a86', FJI:'#1b3a6b', UTY:'#e0001b', ETD:'#9a7d45', BAW:'#1b3a8c',
-  DAL:'#0b3a6b', UAL:'#005daa', AAL:'#36495a', CES:'#0b3a6b', CSN:'#0b5ea8', KAL:'#0064de', JAL:'#cc0000', ANA:'#13448f' };
+/* Tail and cheatline colour for each airline (ICAO code). Approximate brand colours from public liveries;
+   please check against the real aircraft. Each colour is used for both the tail and the stripe. */
+const AIRLINES = {
+  QFA:'#e0001b', QLK:'#e0001b', VOZ:'#e2231a', JST:'#ff5a00', RXA:'#e2231a',
+  SIA:'#0b2d6b', ANZ:'#1a1a1a', UAE:'#d71921', QTR:'#5c0632', CPA:'#006564', THA:'#4c1d6b', FJI:'#e87722',
+  BAW:'#075aaa', DAL:'#c01933', UAL:'#005daa', AAL:'#36495a', KAL:'#0b3e8f', JAL:'#c4001a', ANA:'#13448f',
+  CES:'#0b3e8f', CSN:'#0b5ea8', ETD:'#9a7d45', UTY:'#e0001b', AIC:'#c8102e', EVA:'#00703c', CAL:'#1d4c8f', AMX:'#00467f',
+};
 const TYPES = {
   A388:'Airbus A380', A359:'Airbus A350-900', A35K:'Airbus A350-1000', A333:'Airbus A330-300', A332:'Airbus A330-200', A339:'Airbus A330-900',
   A320:'Airbus A320', A321:'Airbus A321', A20N:'Airbus A320neo', A21N:'Airbus A321neo', A319:'Airbus A319', BCS3:'Airbus A220-300',
@@ -270,21 +275,18 @@ const FAMILY = {
   C172:'light',
 };
 const familyOf = type => FAMILY[type] || 'narrow';   // airliners such as A320 and 737, and anything unknown
+const SIDE_BODY = "M40 150 C40 124 80 116 130 116 L780 116 C850 116 895 128 915 146 C895 170 850 184 780 184 L130 184 C80 184 40 176 40 150Z";
+const SIDE_FIN = "M770 118 L895 22 L945 22 L895 142 Z";
+const SIDE_STAB = "M830 146 L905 96 L925 100 L895 146 Z";
+const airliner = c => `<g transform="translate(0 30) scale(.66)">
+    <defs><clipPath id="cheat"><rect x="0" y="150" width="1000" height="18"/></clipPath></defs>
+    <path fill="var(--shade)" d="${SIDE_BODY}"/>
+    <path fill="var(--shade)" d="${SIDE_STAB}"/>
+    <path fill="${c}" d="${SIDE_FIN}"/>
+    <g clip-path="url(#cheat)"><path fill="${c}" d="${SIDE_BODY}"/></g></g>`;
 const SHAPES = {
-  wide: c => `
-    <path fill="var(--shade)" d="M24 112 C24 98 40 90 70 88 L540 84 C590 84 626 96 640 110 C628 122 596 130 548 130 L74 132 C44 132 24 126 24 112Z"/>
-    <path fill="var(--shade)" d="M300 116 L196 182 L236 184 L392 120Z"/>
-    <rect fill="var(--shade)" x="268" y="128" width="78" height="26" rx="13"/>
-    <path fill="var(--shade)" d="M58 104 L18 132 L50 134 L110 110Z"/>
-    <path fill="${c}" d="M52 92 L14 16 L58 16 L142 88Z"/>
-    <path fill="${c}" opacity=".9" d="M120 132 L560 126 C600 125 626 118 640 110 C628 124 598 130 548 131 L74 133 C60 133 48 131 40 128Z"/>`,
-  narrow: c => `
-    <path fill="var(--shade)" d="M70 96 C70 84 88 78 120 78 L500 78 C550 78 580 90 592 104 C580 118 552 126 500 126 L120 126 C88 126 70 116 70 96Z"/>
-    <path fill="var(--shade)" d="M290 106 L210 170 L250 172 L350 110Z"/>
-    <rect fill="var(--shade)" x="222" y="118" width="60" height="24" rx="12"/>
-    <path fill="var(--shade)" d="M90 100 L60 116 L84 118 L120 104Z"/>
-    <path fill="${c}" d="M120 84 L84 22 L124 22 L166 80Z"/>
-    <path fill="${c}" opacity=".9" d="M76 110 L586 108 C578 118 552 124 500 124 L120 124 C98 124 84 118 76 110Z"/>`,
+  wide: c => airliner(c),
+  narrow: c => airliner(c),
   prop: c => `
     <ellipse fill="var(--ink)" opacity=".3" cx="252" cy="105" rx="6" ry="44"/>
     <ellipse fill="var(--ink)" opacity=".3" cx="346" cy="105" rx="6" ry="44"/>
