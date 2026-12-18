@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sky above you</title>
-<meta name="claude:search" content="A live plane-spotting display that shows the nearest aircraft flying overhead: big split-flap airport codes, flight number, a photo of that exact aircraft in its real livery, and altitude, speed and distance as flap tiles. Clean white frame layout with a dark night mode. Works as a wall frame or a phone Home Screen app, like an airport departures board.">
+<meta name="claude:search" content="A live plane-spotting display that shows the nearest aircraft flying overhead: big split-flap airport codes, flight number, a stylised outline of each aircraft in its airline's colours, and altitude, speed and distance as flap tiles. Clean white frame layout with a dark night mode. Works as a wall frame or a phone Home Screen app, like an airport departures board.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -37,7 +37,14 @@
     padding: calc(env(safe-area-inset-top) + var(--pad) * .8) calc(env(safe-area-inset-right) + var(--pad)) calc(env(safe-area-inset-bottom) + var(--pad) * .8) calc(env(safe-area-inset-left) + var(--pad));
   }
 
-  header { display: flex; justify-content: space-between; align-items: center; font-size: calc(var(--k) * .016); color: var(--ink-2); font-weight: 500; }
+  header { flex-wrap: wrap; row-gap: 10px; display: flex; justify-content: space-between; align-items: center; font-size: calc(var(--k) * .016); color: var(--ink-2); font-weight: 500; }
+  #addrBtn { font-size: 13px; font-weight: 600; font-family: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; cursor: pointer; margin-right: 12px; }
+  #addrForm { order: 3; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #addrForm[hidden] { display: none; }
+  #addrInput { flex: 1 1 240px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  #addrForm button { font-size: 14px; font-weight: 600; font-family: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; cursor: pointer; }
+  #addrForm button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  #addrMsg { flex-basis: 100%; font-size: 13px; color: var(--ink-2); min-height: 1em; }
   #status { display: flex; align-items: center; gap: .5em; }
   #dot { width: .55em; height: .55em; border-radius: 50%; background: var(--warn); }
   #dot.live { background: var(--ok); } #dot.bad { background: var(--bad); }
@@ -68,14 +75,11 @@
   #desc span { color: var(--ink-2); }
   #noroute { font-size: calc(var(--k) * .05); font-weight: 700; letter-spacing: -.02em; }
 
-  /* Aircraft photo */
+  /* Aircraft silhouette in the airline's colours */
   #pic { position: relative; min-height: 0; container-type: size; }
   #pic > * { position: absolute; inset: 0; margin: auto; }
-  #shot { width: min(100cqw, 200cqh); height: min(50cqw, 100cqh); }
-  #shot img { width: 100%; height: 100%; object-fit: cover; border-radius: calc(var(--k) * .012); display: block; }
   #pic svg { width: min(92cqw, 330cqh); height: auto; max-height: 100%; }
   #notice { height: max-content; }
-  #credit { position: absolute; right: calc(var(--k) * .01); bottom: calc(var(--k) * .008); font-size: max(10px, calc(var(--k) * .012)); color: #fff; text-decoration: none; background: rgba(0,0,0,.45); padding: .2em .6em; border-radius: 999px; }
   #notice { text-align: center; }
   #notice b { display: block; font-size: calc(var(--k) * .04); letter-spacing: -.02em; }
   #notice span { display: block; font-size: calc(var(--k) * .02); color: var(--ink-2); margin-top: .4em; }
@@ -105,7 +109,13 @@
 </head>
 <body>
 <div id="app">
-  <header><div id="place">The sky above you</div><div id="status"><span id="dot"></span><span id="state">Connecting</span><span>·</span><span id="clock"></span></div></header>
+  <header><div id="place">The sky above you</div><div id="status"><button id="addrBtn" type="button" aria-expanded="false" aria-controls="addrForm">Address</button><span id="dot"></span><span id="state">Connecting</span><span>·</span><span id="clock"></span></div>
+    <form id="addrForm" hidden>
+      <input id="addrInput" type="text" placeholder="e.g. 10 Main St, Sydney NSW" aria-label="Address" autocomplete="street-address" enterkeyhint="search">
+      <button class="primary" type="submit">Show planes here</button>
+      <button id="useGps" type="button">Use my location</button>
+      <div id="addrMsg" role="status"></div>
+    </form></header>
   <section id="top"></section>
   <section id="pic"></section>
   <section id="stats"></section>
@@ -192,19 +202,6 @@ const getRoute = cs => !cs ? null : cached('r:' + cs, async () => {
     to: fr.destination?.iata_code || '', toCity: fr.destination?.municipality || fr.destination?.name || '',
   } : null;
 });
-/* Photo of this exact airframe (Planespotters.net). Shown unmodified, credited and linked as their terms ask. */
-const getPhoto = (hex, reg) => cached('p:' + (hex || reg), async () => {
-  const urls = [];
-  if (hex && !hex.startsWith('demo')) urls.push(`https://api.planespotters.net/pub/photos/hex/${encodeURIComponent(hex)}`);
-  if (reg) urls.push(`https://api.planespotters.net/pub/photos/reg/${encodeURIComponent(reg)}`);
-  for (const u of urls) {
-    const r = await fetch(u); if (!r.ok) continue;
-    const ph = (await r.json())?.photos?.[0];
-    if (ph) return { src: ph.thumbnail_large?.src || ph.thumbnail?.src, link: ph.link, by: ph.photographer };
-  }
-  return null;
-});
-
 function place(p) { const km = distKm(CFG.lat, CFG.lon, p.lat, p.lon), brg = bearing(CFG.lat, CFG.lon, p.lat, p.lon); return { ...p, km, brg, dir: point(brg) }; }
 
 /* The free flight feeds don't let web pages read them directly, so live data goes through a small
@@ -245,7 +242,7 @@ async function fetchPlanes() {
     .sort((x, y) => x.km - y.km);
 }
 
-/* Demo (?demo=1): real registrations, so the photo lookup works too. */
+/* Demo (?demo=1): sample planes with real registrations. */
 const DEMO = [
   { hex: 'demo1', callsign: 'QFA1', type: 'A388', reg: 'VH-OQA', altFt: 4600, climb: -60, kt: 170, track: 200, n: 6, e: -3,
     route: { airline: 'Qantas', flightNo: 'QF1', from: 'LHR', fromCity: 'London', to: 'SYD', toCity: 'Sydney' } },
@@ -271,7 +268,7 @@ const SIL = c => `<svg viewBox="0 0 660 200" aria-hidden="true">
   <path fill="${c}" d="M52 92 L14 16 L58 16 L142 88Z"/>
   <path fill="${c}" opacity=".9" d="M120 132 L560 126 C600 125 626 118 640 110 C628 124 598 130 548 131 L74 133 C60 133 48 131 40 128Z"/></svg>`;
 
-let shownHex = null, photoFor = null;
+let shownHex = null;
 async function render(planes) {
   const p = planes[0];
   if (!p) { shownHex = null; showEmpty('Quiet sky', 'Nothing flying nearby right now.'); drawStats(null, planes); return; }
@@ -288,14 +285,6 @@ async function render(planes) {
       : `<div id="noroute" style="grid-column:1/-1">${esc(route?.airline || TYPES[p.type] || 'Unknown aircraft')}</div>`;
     $('top').insertAdjacentHTML('beforeend', `<div id="flight"><span class="flap" id="f3"></span><div id="desc"></div></div>`);
     $('pic').innerHTML = SIL(color);
-    photoFor = p.hex;
-    getPhoto(p.hex, p.reg).then(ph => {
-      if (!ph?.src || photoFor !== p.hex) return;
-      const img = new Image();
-      img.onload = () => { if (photoFor !== p.hex) return;
-        $('pic').innerHTML = `<div id="shot"><img alt="${esc((route?.airline || '') + ' ' + (p.reg || ''))}" src="${esc(ph.src)}"><a id="credit" href="${esc(ph.link)}" target="_blank" rel="noopener">Photo © ${esc(ph.by)} · Planespotters.net</a></div>`; };
-      img.src = ph.src;
-    });
   }
   if ($('f1')) { flap($('f1'), route.from, 3); flap($('f2'), route.to, 3); }
   flap($('f3'), flight || '—');
@@ -324,7 +313,7 @@ function drawStats(p, planes) {
 }
 
 function showEmpty(title, sub) {
-  $('top').innerHTML = ''; $('stats').innerHTML = ''; photoFor = null;
+  $('top').innerHTML = ''; $('stats').innerHTML = '';
   $('pic').innerHTML = `<div id="notice"><b>${esc(title)}</b><span>${esc(sub)}</span></div>`;
 }
 
@@ -372,15 +361,60 @@ async function keepAwake() {
   try { if ('wakeLock' in navigator && !lock && !document.hidden) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch {}
 }
 
-/* Use the phone's location when the link doesn't name one. Not saved, so it's only used while the page is open. */
+/* Where the planes are centred, in this order: the link (?lat&lon), an address the user typed (kept on this device),
+   then the phone's location (only while the page is open). */
+const HOME_KEY = 'sky.home';
+const loadHome = () => { try { return JSON.parse(localStorage.getItem(HOME_KEY) || 'null'); } catch { return null; } };
+const saveHome = h => { try { h ? localStorage.setItem(HOME_KEY, JSON.stringify(h)) : localStorage.removeItem(HOME_KEY); } catch {} };
+let gpsWatch = null;
+function setPlaceName(label) { $('place').textContent = label ? 'The sky over ' + label : 'The sky above you'; }
+function useHome(h) {
+  stopGps();
+  CFG.lat = h.lat; CFG.lon = h.lon; CFG.place = h.label || q.get('place') || '';
+  setPlaceName(CFG.place); tick();
+}
+function stopGps() { if (gpsWatch != null) { navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; } }
 function startGps() {
-  if (!navigator.geolocation) { showEmpty('No location', 'This browser can’t share location. Add ?lat=…&lon=… to the link.'); return; }
-  navigator.geolocation.watchPosition(
+  if (!navigator.geolocation) { showEmpty('No location', 'This browser can’t share location. Type an address above instead.'); return; }
+  if (gpsWatch != null) return;
+  gpsWatch = navigator.geolocation.watchPosition(
     p => { CFG.lat = p.coords.latitude; CFG.lon = p.coords.longitude; tick(); },
-    () => showEmpty('Location is off', 'Allow location for this site in Settings, then reopen the page. Or add ?lat=…&lon=… to the link.'),
+    () => { stopGps(); showEmpty('Location is off', 'Allow location for this site in Settings, or type an address above.'); },
     { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 });
 }
-if (!CFG.demo && !hasLoc()) { showEmpty('Finding you', 'Allow location when Safari asks.'); startGps(); }
+if (!CFG.demo && !hasLoc()) {
+  const home = loadHome();
+  if (home && Number.isFinite(home.lat)) useHome(home);
+  else { showEmpty('Finding you', 'Allow location when Safari asks, or type an address above.'); startGps(); }
+}
+
+/* Address entry: look up with OpenStreetMap's Nominatim (one search per submit). */
+$('addrBtn').addEventListener('click', () => {
+  const f = $('addrForm'); f.hidden = !f.hidden;
+  $('addrBtn').setAttribute('aria-expanded', String(!f.hidden));
+  if (!f.hidden) $('addrInput').focus();
+});
+$('useGps').addEventListener('click', () => {
+  saveHome(null); CFG.place = q.get('place') || ''; setPlaceName(CFG.place);
+  $('addrMsg').textContent = ''; startGps();
+});
+$('addrForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const text = $('addrInput').value.trim();
+  if (!text) return;
+  $('addrMsg').textContent = 'Finding that address…';
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=' + encodeURIComponent(text));
+    if (!r.ok) throw new Error(r.status);
+    const hit = (await r.json())[0];
+    if (!hit) { $('addrMsg').textContent = 'Not found. Try adding the suburb and state.'; return; }
+    const h = { lat: +hit.lat, lon: +hit.lon, label: hit.display_name.split(',').slice(0, 2).join(',').trim() };
+    saveHome(h); useHome(h);
+    $('addrMsg').textContent = ''; $('addrForm').hidden = true; $('addrBtn').setAttribute('aria-expanded', 'false');
+  } catch {
+    $('addrMsg').textContent = 'Couldn’t look that up. Check the connection and try again.';
+  }
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); keepAwake(); } });
 addEventListener('pointerdown', keepAwake);
 updateClock(); setInterval(updateClock, 15000);
