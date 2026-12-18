@@ -88,7 +88,7 @@ export default {
           const j = await r.json();
           ac = j.ac || j.aircraft || [];
         }
-        const body = JSON.stringify({ ac, feed: i });
+        const body = JSON.stringify({ ac, feed: i, problems });
         ctx.waitUntil(cache.put(key, new Response(body, { headers: { 'Cache-Control': 'max-age=30', 'X-Feed': String(i) } })));
         return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Feed': String(i) } });
       } catch (e) { problems.push(`feed ${i}: ${e.message}`); }
