@@ -2,7 +2,7 @@
 
 A live plane-spotting display for a phone Home Screen or an 800×480 wall frame. Shows the nearest aircraft with split-flap airport codes, a photo of that exact airframe in its real livery, and altitude, speed and distance.
 
-The page has no built-in location. Add yours to the link:
+By default the page uses your phone's location (you'll be asked once). To set a fixed place instead, add it to the link:
 
     https://<this site>/?lat=-33.86&lon=151.21&place=Home
 

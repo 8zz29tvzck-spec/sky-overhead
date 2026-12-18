@@ -113,7 +113,7 @@
 
 <script>
 {
-/* ---------- Config. Set in the link: ?lat=-33.86&lon=151.21&place=Sydney&radius=15&demo=1&theme=night ---------- */
+/* ---------- Config. Uses your phone's location unless the link sets ?lat=-33.86&lon=151.21&place=Home. Also &radius=15&demo=1&theme=night ---------- */
 const q = new URLSearchParams(location.search);
 const num = (k, d) => { const v = parseFloat(q.get(k)); return Number.isFinite(v) ? v : d; };
 const CFG = {
@@ -375,7 +375,15 @@ async function keepAwake() {
   try { if ('wakeLock' in navigator && !lock && !document.hidden) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch {}
 }
 
-if (!CFG.demo && !hasLoc()) showEmpty('Add your location', 'Open this page with ?lat=…&lon=… in the link, or add ?demo=1 for sample planes.');
+/* Use the phone's location when the link doesn't name one. Not saved, so it's only used while the page is open. */
+function startGps() {
+  if (!navigator.geolocation) { showEmpty('No location', 'This browser can’t share location. Add ?lat=…&lon=… to the link.'); return; }
+  navigator.geolocation.watchPosition(
+    p => { CFG.lat = p.coords.latitude; CFG.lon = p.coords.longitude; tick(); },
+    () => showEmpty('Location is off', 'Allow location for this site in Settings, then reopen the page. Or add ?lat=…&lon=… to the link.'),
+    { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 });
+}
+if (!CFG.demo && !hasLoc()) { showEmpty('Finding you', 'Allow location when Safari asks.'); startGps(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); keepAwake(); } });
 addEventListener('pointerdown', keepAwake);
 updateClock(); setInterval(updateClock, 15000);
