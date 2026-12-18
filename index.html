@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sky overhead</title>
+<title>Sky above you</title>
 <meta name="claude:search" content="A live plane-spotting display that shows the nearest aircraft flying overhead: big split-flap airport codes, flight number, a photo of that exact aircraft in its real livery, and altitude, speed and distance as flap tiles. Clean white frame layout with a dark night mode. Works as a wall frame or a phone Home Screen app, like an airport departures board.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -105,7 +105,7 @@
 </head>
 <body>
 <div id="app">
-  <header><div id="place">The sky overhead</div><div id="status"><span id="dot"></span><span id="state">Connecting</span><span>·</span><span id="clock"></span></div></header>
+  <header><div id="place">The sky above you</div><div id="status"><span id="dot"></span><span id="state">Connecting</span><span>·</span><span id="clock"></span></div></header>
   <section id="top"></section>
   <section id="pic"></section>
   <section id="stats"></section>
@@ -158,12 +158,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const inFrame = (() => { try { return window.self !== window.top; } catch { return true; } })();
 const hasLoc = () => Number.isFinite(CFG.lat) && Number.isFinite(CFG.lon);
 
-try {
-  if (hasLoc()) localStorage.setItem('sky.loc', JSON.stringify({ lat: CFG.lat, lon: CFG.lon, place: CFG.place }));
-  else { const s = JSON.parse(localStorage.getItem('sky.loc') || 'null'); if (s) Object.assign(CFG, { lat: s.lat, lon: s.lon, place: CFG.place || s.place || '' }); }
-} catch {}
 if (CFG.demo && !hasLoc()) Object.assign(CFG, { lat: -33.86, lon: 151.21 });
-$('place').textContent = CFG.place ? 'The sky over ' + CFG.place : 'The sky overhead';
+try { localStorage.removeItem('sky.loc'); } catch {}   // forget any location saved by older versions
+$('place').textContent = CFG.place ? 'The sky over ' + CFG.place : 'The sky above you';
 
 /* Split-flap: only tiles whose letter changed flip. */
 function flap(el, text, len) {
