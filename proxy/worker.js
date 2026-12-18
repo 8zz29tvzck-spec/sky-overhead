@@ -6,11 +6,44 @@
 
 const ALLOWED_ORIGINS = ['https://8zz29tvzck-spec.github.io'];
 
+// OpenSky Network: free account, OAuth client credentials kept as Worker secrets
+// (OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET). Without them it works anonymously, with fewer requests.
+const OPENSKY_TOKEN = 'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token';
+let osToken = null, osTokenExp = 0;
+async function openskyToken(env) {
+  if (!env.OPENSKY_CLIENT_ID || !env.OPENSKY_CLIENT_SECRET) return null;
+  if (osToken && Date.now() < osTokenExp) return osToken;
+  const r = await fetch(OPENSKY_TOKEN, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.OPENSKY_CLIENT_ID, client_secret: env.OPENSKY_CLIENT_SECRET }),
+  });
+  if (!r.ok) throw new Error('OpenSky token: HTTP ' + r.status);
+  const j = await r.json();
+  osToken = j.access_token;
+  osTokenExp = Date.now() + (j.expires_in - 300) * 1000;   // refresh 5 minutes early
+  return osToken;
+}
+// Convert OpenSky state vectors to the same shape as adsb.lol / adsb.fi ("ac" list).
+function fromOpenSky(states) {
+  return (states || []).filter(s => s[6] != null && s[5] != null && !s[8]).map(s => ({
+    hex: s[0], flight: (s[1] || '').trim(), t: '', r: '',
+    alt_baro: s[7] != null ? Math.round(s[7] * 3.28084) : null,   // metres to feet
+    gs: s[9] != null ? s[9] / 0.514444 : 0,                        // m/s to knots
+    track: s[10] ?? 0, lat: s[6], lon: s[5],
+  })).filter(a => a.alt_baro != null);
+}
+
 const FEEDS = [
-  (la, lo, nm) => `https://api.adsb.one/v2/point/${la}/${lo}/${nm}`,              // 1 request/s
+  'opensky',                                                                      // handled below
   (la, lo, nm) => `https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/${nm}`, // no daily cap
   (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`,              // 500 requests/day
 ];
+
+function boxAround(lat, lon, nm) {
+  const dLat = nm * 1.852 / 111.32, dLon = dLat / Math.cos(lat * Math.PI / 180);
+  return { la0: (lat - dLat).toFixed(4), la1: (lat + dLat).toFixed(4), lo0: (lon - dLon).toFixed(4), lo1: (lon + dLon).toFixed(4) };
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -31,7 +64,7 @@ export default {
     }
     const la = lat.toFixed(4), lo = lon.toFixed(4);
 
-    // Share one upstream call between viewers for 5 seconds.
+    // Share one upstream call between viewers for 30 seconds (keeps OpenSky under its 4,000 requests a day).
     const cache = caches.default;
     const key = new Request(`https://cache.local/${la}/${lo}/${nm}`);
     const hit = await cache.match(key);
@@ -40,11 +73,23 @@ export default {
     const problems = [];
     for (let i = 0; i < FEEDS.length; i++) {
       try {
-        const r = await fetch(FEEDS[i](la, lo, nm), { headers: { 'User-Agent': 'sky-overhead display (personal)' } });
-        if (!r.ok) { problems.push(`feed ${i}: HTTP ${r.status}`); continue; }
-        const j = await r.json();
-        const body = JSON.stringify({ ac: j.ac || j.aircraft || [], feed: i });
-        ctx.waitUntil(cache.put(key, new Response(body, { headers: { 'Cache-Control': 'max-age=5', 'X-Feed': String(i) } })));
+        let ac;
+        if (FEEDS[i] === 'opensky') {
+          const bbox = boxAround(lat, lon, nm);
+          const headers = { 'User-Agent': 'sky-overhead display (personal)' };
+          const tok = await openskyToken(env);
+          if (tok) headers.Authorization = 'Bearer ' + tok;
+          const r = await fetch(`https://opensky-network.org/api/states/all?lamin=${bbox.la0}&lomin=${bbox.lo0}&lamax=${bbox.la1}&lomax=${bbox.lo1}`, { headers });
+          if (!r.ok) { problems.push(`opensky: HTTP ${r.status}`); continue; }
+          ac = fromOpenSky((await r.json()).states);
+        } else {
+          const r = await fetch(FEEDS[i](la, lo, nm), { headers: { 'User-Agent': 'sky-overhead display (personal)' } });
+          if (!r.ok) { problems.push(`feed ${i}: HTTP ${r.status}`); continue; }
+          const j = await r.json();
+          ac = j.ac || j.aircraft || [];
+        }
+        const body = JSON.stringify({ ac, feed: i });
+        ctx.waitUntil(cache.put(key, new Response(body, { headers: { 'Cache-Control': 'max-age=30', 'X-Feed': String(i) } })));
         return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Feed': String(i) } });
       } catch (e) { problems.push(`feed ${i}: ${e.message}`); }
     }
