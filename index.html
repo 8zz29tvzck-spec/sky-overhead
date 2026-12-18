@@ -260,13 +260,62 @@ function demoPlanes() {
 }
 
 /* ---------- Render ---------- */
-const SIL = c => `<svg viewBox="0 0 660 200" aria-hidden="true">
-  <path fill="var(--shade)" d="M24 112 C24 98 40 90 70 88 L540 84 C590 84 626 96 640 110 C628 122 596 130 548 130 L74 132 C44 132 24 126 24 112Z"/>
-  <path fill="var(--shade)" d="M300 116 L196 182 L236 184 L392 120Z"/>
-  <rect fill="var(--shade)" x="268" y="128" width="78" height="26" rx="13"/>
-  <path fill="var(--shade)" d="M58 104 L18 132 L50 134 L110 110Z"/>
-  <path fill="${c}" d="M52 92 L14 16 L58 16 L142 88Z"/>
-  <path fill="${c}" opacity=".9" d="M120 132 L560 126 C600 125 626 118 640 110 C628 124 598 130 548 131 L74 133 C60 133 48 131 40 128Z"/></svg>`;
+/* Outline by aircraft family, looked up from the ICAO type code. Colours: body uses the theme shade,
+   the tail fin and belly stripe use the airline's colour (c). */
+const FAMILY = {
+  A388:'wide', A359:'wide', A35K:'wide', A333:'wide', A332:'wide', A339:'wide', B744:'wide', B748:'wide',
+  B772:'wide', B77W:'wide', B788:'wide', B789:'wide', B78X:'wide',
+  DH8D:'prop', AT76:'prop', B190:'prop', PC12:'prop', C208:'prop',
+  R44:'heli', EC35:'heli', AS50:'heli',
+  C172:'light',
+};
+const familyOf = type => FAMILY[type] || 'narrow';   // airliners such as A320 and 737, and anything unknown
+const SHAPES = {
+  wide: c => `
+    <path fill="var(--shade)" d="M24 112 C24 98 40 90 70 88 L540 84 C590 84 626 96 640 110 C628 122 596 130 548 130 L74 132 C44 132 24 126 24 112Z"/>
+    <path fill="var(--shade)" d="M300 116 L196 182 L236 184 L392 120Z"/>
+    <rect fill="var(--shade)" x="268" y="128" width="78" height="26" rx="13"/>
+    <path fill="var(--shade)" d="M58 104 L18 132 L50 134 L110 110Z"/>
+    <path fill="${c}" d="M52 92 L14 16 L58 16 L142 88Z"/>
+    <path fill="${c}" opacity=".9" d="M120 132 L560 126 C600 125 626 118 640 110 C628 124 598 130 548 131 L74 133 C60 133 48 131 40 128Z"/>`,
+  narrow: c => `
+    <path fill="var(--shade)" d="M70 96 C70 84 88 78 120 78 L500 78 C550 78 580 90 592 104 C580 118 552 126 500 126 L120 126 C88 126 70 116 70 96Z"/>
+    <path fill="var(--shade)" d="M290 106 L210 170 L250 172 L350 110Z"/>
+    <rect fill="var(--shade)" x="222" y="118" width="60" height="24" rx="12"/>
+    <path fill="var(--shade)" d="M90 100 L60 116 L84 118 L120 104Z"/>
+    <path fill="${c}" d="M120 84 L84 22 L124 22 L166 80Z"/>
+    <path fill="${c}" opacity=".9" d="M76 110 L586 108 C578 118 552 124 500 124 L120 124 C98 124 84 118 76 110Z"/>`,
+  prop: c => `
+    <ellipse fill="var(--ink)" opacity=".3" cx="252" cy="105" rx="6" ry="44"/>
+    <ellipse fill="var(--ink)" opacity=".3" cx="346" cy="105" rx="6" ry="44"/>
+    <path fill="var(--shade)" d="M70 104 C70 94 88 90 120 90 L500 90 C540 90 566 96 578 106 C566 116 540 120 500 120 L120 120 C88 120 70 114 70 104Z"/>
+    <path fill="var(--shade)" d="M240 98 L370 98 L352 112 L220 112Z"/>
+    <rect fill="var(--shade)" x="236" y="104" width="30" height="12" rx="6"/>
+    <rect fill="var(--shade)" x="330" y="104" width="30" height="12" rx="6"/>
+    <path fill="var(--shade)" d="M520 100 L570 88 L574 98 L526 112Z"/>
+    <path fill="${c}" d="M120 90 L100 40 L134 40 L156 90Z"/>
+    <path fill="${c}" opacity=".9" d="M76 110 L574 108 L560 116 L120 118 C92 118 80 114 76 110Z"/>`,
+  heli: c => `
+    <rect fill="var(--ink)" opacity=".5" x="110" y="26" width="440" height="6" rx="3"/>
+    <rect fill="var(--ink)" opacity=".5" x="296" y="30" width="8" height="26"/>
+    <path fill="var(--shade)" d="M200 96 C200 66 250 54 300 54 C360 54 400 70 410 110 C412 136 380 150 300 150 C230 150 200 130 200 96Z"/>
+    <path fill="var(--shade)" d="M400 96 L600 84 L600 96 L404 118Z"/>
+    <path fill="${c}" d="M580 84 L600 46 L612 46 L604 92Z"/>
+    <ellipse fill="var(--ink)" opacity=".35" cx="252" cy="96" rx="40" ry="22"/>
+    <path fill="${c}" opacity=".9" d="M205 118 C250 124 350 124 405 112 L405 122 C350 134 250 134 205 128Z"/>
+    <path fill="none" stroke="var(--ink)" stroke-width="6" stroke-linecap="round" d="M160 176 L440 176 M220 150 L210 176 M370 150 L380 176"/>`,
+  light: c => `
+    <ellipse fill="var(--ink)" opacity=".3" cx="160" cy="110" rx="6" ry="40"/>
+    <rect fill="var(--shade)" x="146" y="100" width="22" height="22" rx="8"/>
+    <path fill="var(--shade)" d="M170 110 C170 98 190 94 220 94 L470 94 C500 94 520 102 528 112 C520 122 500 126 470 126 L220 126 C190 126 170 122 170 110Z"/>
+    <path fill="var(--shade)" d="M250 86 L430 86 L420 96 L260 96Z"/>
+    <path fill="var(--shade)" d="M500 108 L560 92 L566 102 L512 118Z"/>
+    <path fill="${c}" d="M480 100 L500 52 L524 52 L528 108Z"/>
+    <path fill="${c}" opacity=".9" d="M172 114 L520 112 C510 120 490 124 470 124 L220 124 C196 124 180 120 172 114Z"/>
+    <path fill="none" stroke="var(--ink)" stroke-opacity=".4" stroke-width="3" d="M300 96 L290 126 M380 96 L392 126"/>
+    <rect fill="var(--ink)" opacity=".3" x="240" y="102" width="150" height="9" rx="4"/>`,
+};
+const planeSVG = (type, c) => `<svg viewBox="0 0 660 200" aria-hidden="true">${SHAPES[familyOf(type)](c)}</svg>`;
 
 let shownHex = null;
 async function render(planes) {
@@ -284,7 +333,7 @@ async function render(planes) {
          <div class="code"><span class="flap" id="f2"></span><span class="city">${esc(route.toCity)}</span></div><div></div>`
       : `<div id="noroute" style="grid-column:1/-1">${esc(route?.airline || TYPES[p.type] || 'Unknown aircraft')}</div>`;
     $('top').insertAdjacentHTML('beforeend', `<div id="flight"><span class="flap" id="f3"></span><div id="desc"></div></div>`);
-    $('pic').innerHTML = SIL(color);
+    $('pic').innerHTML = planeSVG(p.type, color);
   }
   if ($('f1')) { flap($('f1'), route.from, 3); flap($('f2'), route.to, 3); }
   flap($('f3'), flight || '—');
