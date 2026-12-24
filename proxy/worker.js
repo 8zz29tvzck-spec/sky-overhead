@@ -10,7 +10,7 @@
 //   FLYITALY_KEY       free key from flyitalyadsb.com: 300,000 requests a month
 //   OPENSKY_CLIENT_ID, OPENSKY_CLIENT_SECRET
 
-const VERSION = 4;
+const VERSION = 5;
 const ALLOWED_ORIGINS = ['https://8zz29tvzck-spec.github.io'];
 const AGENT = 'sky-overhead display (personal, non-commercial)';
 const FRESH = 25e3, KEEP = 300e3;   // share an answer for 25 s; repeat it for up to 5 minutes if every source fails
@@ -31,7 +31,7 @@ const SOURCES = [
   { name: 'adsb.lol', needs: [], daily: 500,
     load: async (e, la, lo, nm) => list(await json(await get(`https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`))) },
   { name: 'AvioADSB', needs: [], daily: 100,
-    load: async (e, la, lo, nm) => list(await json(await get(`https://avioadsb.org/v1/point/${la}/${lo}/${nm}`))) },
+    load: async (e, la, lo, nm) => list(await json(await get(`https://avioadsb.org/v1/point/${la}/${lo}/${Math.min(nm, 100)}`))) },
   { name: 'OpenSky', needs: ['OPENSKY_CLIENT_ID', 'OPENSKY_CLIENT_SECRET'], daily: 3800, load: openSky },
 ];
 
@@ -81,7 +81,7 @@ export default {
     const q = new URL(request.url).searchParams;
     if (q.has('status')) return reply({ sources: ready.map(s => s.name) });
 
-    const lat = parseFloat(q.get('lat')), lon = parseFloat(q.get('lon')), nm = Math.min(Math.max(Math.round(Number(q.get('nm'))) || 15, 1), 50);
+    const lat = parseFloat(q.get('lat')), lon = parseFloat(q.get('lon')), nm = Math.min(Math.max(Math.round(Number(q.get('nm'))) || 15, 1), 150);
     if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return reply({ error: 'Bad location' }, 400);
     const la = lat.toFixed(2), lo = lon.toFixed(2);   // about 1 km: nearby viewers share answers
     const key = `${la}/${lo}/${nm}`;
