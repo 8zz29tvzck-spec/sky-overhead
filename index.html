@@ -185,11 +185,15 @@
   #app[data-view=find] { --bg: #0b0c0f; --ink: #fff; --ink-2: #dfe3e8; --surface: rgba(16,18,22,.6); --line: rgba(255,255,255,.28); color: #fff; }
   #app[data-view=find] header { position: relative; z-index: 2; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
   #app[data-view=find] header button { text-shadow: none; pointer-events: auto; }
+  #app[data-view=find] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #find { position: absolute; inset: 0; overflow: hidden; touch-action: none; background: linear-gradient(#16304f, #4a7399); }
   #find.cam { background: linear-gradient(rgba(0,0,0,.45), transparent 22%, transparent 72%, rgba(0,0,0,.45)); }
   .mk { position: absolute; left: 0; top: 0; will-change: transform; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
   .mk.dir { font-size: 13px; font-weight: 700; color: rgba(255,255,255,.85); pointer-events: none; }
   .mk.dir span { position: absolute; transform: translate(-50%, -50%); }
+  .mk.body { pointer-events: none; font-size: 12px; font-weight: 600; }
+  .mk.body i { position: absolute; width: 26px; height: 26px; margin: -13px; border: 2px dashed #fde68a; border-radius: 50%; }
+  .mk.body span { position: absolute; top: 17px; transform: translateX(-50%); color: #fde68a; }
   button.mk { width: 48px; height: 48px; margin: -24px 0 0 -24px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: rgba(0,0,0,.12); color: #fff; font-weight: 400; }
   button.mk.on { border-color: var(--warn); border-width: 3px; }
   button.mk span { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px; line-height: 1.3; padding: 4px 10px; border-radius: 10px; background: rgba(10,12,16,.72); text-shadow: none; }
@@ -260,7 +264,7 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-const SET = { units: 'metric', theme: 'auto', show: 'all', alerts: 'off', watch: ['emergency', 'military', 'rare'], words: [], ...store.get('sky.settings', {}) };
+const SET = { units: 'metric', theme: 'auto', show: 'all', turns: 'off', nights: 'quiet', alerts: 'off', watch: ['emergency', 'military', 'rare'], words: [], ...store.get('sky.settings', {}) };
 if (q.get('theme')) SET.theme = q.get('theme');
 
 /* Tail and cheatline colour for each airline (ICAO code). Approximate brand colours from public liveries;
@@ -525,6 +529,7 @@ function demoList() {
 let around = [];   // everything the feed gave us; `planes` is the part near enough to show
 let planes = [], shown = null, pin = null;
 const wanted = p => SET.show === 'all' || (isFlight(p.callsign) && !['heli', 'light'].includes(familyOf(p.type, p.cat)));
+let turnAt = 0;
 function choose() {
   const t = Date.now();
   around = stale() ? [] : [...tracks.values()].map(s => now(s, t)).filter(wanted).sort((a, b) => a.km - b.km);
@@ -532,6 +537,10 @@ function choose() {
   if (pin && (t > pin.until || !planes.some(p => p.hex === pin.hex))) pin = null;
   const cur = planes.find(p => p.hex === (pin?.hex || shown));
   // Stay with the current plane until another is clearly closer, so two planes at a similar distance don't swap back and forth.
+  if (!pin && SET.turns === 'on' && planes.length > 1) {
+    if (cur && t - turnAt < 25e3) return cur;
+    turnAt = t; const i = planes.indexOf(cur), near = Math.min(planes.length, 5); return planes[i < 0 || i + 1 >= near ? 0 : i + 1];
+  }
   return pin ? cur : cur && planes[0].km > cur.km * .8 ? cur : planes[0];
 }
 
@@ -1005,10 +1014,11 @@ function checkAlerts() {
   const t = Date.now();
   if (alertUntil && t > alertUntil) { alertUntil = 0; $('alert').hidden = true; }
   if (SET.alerts === 'off' || alertUntil || view === 'ask') return;
-  for (const p of planes) {
+  for (const p of around) {
     if (t - (alerted.get(p.hex) || 0) < 3600e3) continue;
     const c = closest(p), coming = c.t > 0 && c.t < 420 && c.km < 10;
     if (!coming && p.km > 6) continue;
+    if (SET.words.length) getRoute(p);
     if (!SET.watch.some(k => WATCH[k]?.[1](p, c)) && !SET.words.some(w => matchesWord(p, w))) continue;
     alerted.set(p.hex, t); return showAlert(p, c, coming);
   }
@@ -1027,6 +1037,7 @@ function showAlert(p, c, coming) {
 function banner(title, text, attrs, spoken = `${title}. ${text}.`) {
   $('alert').innerHTML = `<button type="button" ${attrs}><b>${esc(title)}</b>${esc(text)}</button>`;
   $('alert').hidden = false; alertUntil = Date.now() + 20e3;
+  const h = hourHere(); if (SET.nights !== 'loud' && (h < 7 || h >= 22)) return;
   if (SET.alerts === 'chime' || SET.alerts === 'speak') chime();
   if (SET.alerts === 'speak') setTimeout(() => say(spoken), 900);
 }
@@ -1087,8 +1098,10 @@ function drawSettings() {
     <div class="set"><span>Location</span>${locForm(true)}<button id="useGps" type="button">Use my location</button><p id="addrMsg" role="status"></p></div>
     <div class="set"><span>Units</span>${opts('units', [['metric', 'ft, km/h, km'], ['allmetric', 'm, km/h, km'], ['pilot', 'ft, knots, nm']])}</div>
     <div class="set"><span>Planes</span>${opts('show', [['all', 'Everything'], ['airline', 'Airline flights only']])}</div>
+    <div class="set"><span>Display</span>${opts('turns', [['off', 'Nearest plane'], ['on', 'Take turns']])}</div>
     <div class="set"><span>Alerts</span>${opts('alerts', [['off', 'Off'], ['quiet', 'On screen'], ['chime', 'Chime'], ['speak', 'Chime and voice']])}</div>
     ${SET.alerts === 'off' ? '' : `<div class="set"><span>Alert me to</span><div class="chips">${Object.entries(WATCH).map(([k, [t]]) => `<button type="button" data-watch="${k}" aria-pressed="${SET.watch.includes(k)}">${t}</button>`).join('')}${SET.words.map((w, i) => `<button type="button" data-word="${i}" aria-pressed="true" aria-label="Remove ${esc(w)}">${esc(w)} ×</button>`).join('')}</div></div>
+    ${SET.alerts === 'quiet' ? '' : `<div class="set"><span>At night</span>${opts('nights', [['quiet', 'No sound 10pm to 7am'], ['loud', 'Sound all night']])}</div>`}
     <div class="set"><span>Also watch</span><form class="word"><input id="wordInput" type="text" autocomplete="off" placeholder="Flight, airline, aircraft or registration" aria-label="Flight, airline, aircraft or registration to watch"><button type="submit">Add</button></form></div>
     <p class="credit">Alerts work while this page is open.${SET.alerts === 'quiet' ? '' : ' Tap the screen once after opening it so sound can play, and check the phone isn’t on silent.'}</p>`}
     <div class="set"><span>Colours</span>${opts('theme', [['auto', 'Dark at night'], ['day', 'Always light'], ['night', 'Always dark']])}</div>
@@ -1106,11 +1119,12 @@ function setStatus() {
   if (age < 75) return set('live', 'Live');
   set(failures ? 'bad' : '', `Updated ${Math.max(1, Math.round(age / 60))} min ago`);
 }
+const hourHere = () => parseInt(new Intl.DateTimeFormat('en-AU', { hour: '2-digit', hour12: false, timeZone: CFG.tz }).format(new Date()), 10) % 24;
 function updateClock() {
   const d = new Date();
   $('clock').textContent = new Intl.DateTimeFormat('en-AU', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: CFG.tz })
     .format(d).replace(/\s?([ap])\.?m\.?/i, (m, x) => x.toLowerCase() + 'm') + (skyNow() ? ` · ${Math.round(skyNow().temp)}°` : '');
-  const h = parseInt(new Intl.DateTimeFormat('en-AU', { hour: '2-digit', hour12: false, timeZone: CFG.tz }).format(d), 10) % 24;
+  const h = hourHere();
   const night = SET.theme === 'night' || (SET.theme !== 'day' && (h < 6 || h >= 19));
   document.documentElement.classList.toggle('night', night);
   document.querySelector('meta[name=theme-color]').content = night ? '#0b0c0f' : '#fbfbf9';
@@ -1175,6 +1189,20 @@ const turn = (a, b) => (a - b + 540) % 360 - 180;   // shortest way round from b
 const spin = ([x, y, z], deg) => { const a = toRad(deg), c = Math.cos(a), s = Math.sin(a); return [x * c + y * s, y * c - x * s, z]; };
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const toward = (az, el) => { const a = toRad(az), e = toRad(el); return [Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), Math.sin(e)]; };
+/* Where the sun and moon are, to within about half a degree. In Find they also show whether the compass is right. */
+function sunMoon(at) {
+  const d = at / 864e5 + 2440587.5 - 2451545, S = x => Math.sin(toRad(x)), C = x => Math.cos(toRad(x)), deg = 180 / Math.PI;
+  const place = (lon, lat, par) => {   // ecliptic to compass bearing and height
+    const e = 23.439, ra = Math.atan2(S(lon) * C(e) - Math.tan(toRad(lat)) * S(e), C(lon)) * deg, dec = Math.asin(S(lat) * C(e) + C(lat) * S(e) * S(lon)) * deg;
+    const h = 280.46062 + 360.98564737 * d + CFG.lon - ra, up = Math.asin(S(CFG.lat) * S(dec) + C(CFG.lat) * C(dec) * C(h)) * deg;
+    return { az: (Math.atan2(-S(h) * C(dec), C(CFG.lat) * S(dec) - S(CFG.lat) * C(dec) * C(h)) * deg + 360) % 360, up: up - par * C(up) };
+  };
+  const g = 357.529 + .98560028 * d, sun = 280.459 + .98564736 * d + 1.915 * S(g) + .02 * S(2 * g);
+  const L = 218.316 + 13.176396 * d, M = 134.963 + 13.064993 * d, F = 93.272 + 13.22935 * d, D = L - (280.459 + .98564736 * d);
+  const moon = L + 6.289 * S(M) - 1.274 * S(M - 2 * D) + .658 * S(2 * D) + .214 * S(2 * M) - .186 * S(g) - .114 * S(2 * F);
+  return { Sun: place(sun, 0, 0), Moon: place(moon, 5.128 * S(F) + .281 * S(M + F) + .278 * S(M - F) + .173 * S(2 * D - F), .95) };
+}
+let bodies = null, bodiesAt = 0;
 let aim = null, north = null, nudge = 0, sensor = false, absolute = false, findNote = '', camStream = null, frame = 0;
 let look = { az: 0, el: 25 };   // used where there's no motion sensor
 const sideways = () => innerHeight >= innerWidth;   // the page has turned itself, see the portrait rule in the styles
@@ -1250,6 +1278,11 @@ function drawFind() {
     const s = spot(toward(az, 0)); if (!inside(s, 20)) continue;
     mark('dir' + az, () => `<div class="mk dir" id="dir${az}"><span>${az % 45 ? '·' : point(az)}</span></div>`).style.transform = `translate(${s.x}px,${s.y}px)`;
   }
+  if (t - bodiesAt > 20e3) { bodies = sunMoon(t); bodiesAt = t; }
+  for (const [name, b] of Object.entries(bodies)) {
+    const s = spot(toward(b.az, b.up)); if (b.up < 0 || !inside(s, 20)) continue;
+    mark('sky' + name, () => `<div class="mk body" id="sky${name}"><i></i><span>${name}</span></div>`).style.transform = `translate(${s.x}px,${s.y}px)`;
+  }
   const list = planes.map(p => tracks.get(p.hex)).filter(Boolean).map(s => now(s, t)).filter(p => p.up > 1).sort((a, b) => a.km - b.km).slice(0, 14);
   const target = list.find(p => p.hex === (pin?.hex)) || list[0], placed = [];
   let seen = 0;
@@ -1267,7 +1300,7 @@ function drawFind() {
   [...box.children].forEach(el => { if (!keep.has(el.id)) el.remove(); });
   let text = '', arrow = null;
   if (!list.length) text = 'No planes to find right now.';
-  else if (seen) text = !sensor && findNote ? findNote : 'Tap a plane for its details. ' + (sensor ? 'If the names sit off to one side, drag to line them up.' : '');
+  else if (seen) text = !sensor && findNote ? findNote : 'Tap a plane for its details. ' + (sensor ? `If the names${bodies?.Sun.up > 3 ? ' or the sun' : ''} sit off to one side, drag to line them up.` : '');
   else {
     const v = toward(target.brg, target.up), x = dot(v, g.right), y = dot(v, g.up), side = Math.round(turn(target.brg, Math.atan2(g.out[0], g.out[1]) * 180 / Math.PI)), high = target.up - Math.asin(Math.max(-1, Math.min(1, g.out[2]))) * 180 / Math.PI;
     arrow = Math.atan2(-y, x) * 180 / Math.PI;
