@@ -130,18 +130,22 @@
   .rows { overflow-y: auto; min-height: 0; }
   .row { display: grid; grid-template-columns: 5.2em minmax(0, 1fr) auto; gap: 12px; align-items: baseline; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 11px 4px; font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
   .row > :nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+  #rows .row { grid-template-columns: 1fr auto; gap: 2px 12px; padding: 9px 4px; }
+  #rows .row > :nth-child(2) { order: 1; grid-column: 1 / -1; font-size: 13px; }
   .row.on b { color: var(--bad); }
-  .big { display: flex; flex-wrap: wrap; gap: 14px 34px; margin-bottom: 18px; }
+  .big { display: flex; flex-wrap: wrap; gap: 14px 28px; margin-bottom: 18px; }
   .big .flap { --fs: 26px; }
   .big div > span:last-child { display: block; font-size: 13px; color: var(--ink-2); margin-top: 5px; }
+  #passes { margin-bottom: 20px; }
   .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px 36px; }
   .cols li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .cols ul { list-style: none; margin: 0; padding: 0; }
   .cols li span { color: var(--ink-2); white-space: nowrap; }
   .set { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .set button { padding: 11px 14px; }
   .set > span:first-child { width: 6.5em; font-weight: 600; }
   #addrForm { display: contents; }
-  #addrInput { flex: 1 1 200px; max-width: 340px; font: 16px/1.2 inherit; font-family: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; }
+  #addrInput { flex: 1 1 150px; max-width: 340px; font: 16px/1.2 inherit; font-family: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; }
   #addrMsg { flex-basis: 100%; }
   #addrMsg:empty { display: none; }
 
@@ -483,7 +487,9 @@ function badge(p) {
 }
 
 let topKey = '', slow = 0;
+let holdUntil = 0;   // no redraw while a finger is down, or the thing being tapped is replaced and the tap is lost
 function draw(force) {
+  if (!force && Date.now() < holdUntil) return;
   const p = choose();
   if (view === 'radar') drawRadar(p);
   if (view !== 'main') { shown = p?.hex || null; topKey = ''; setStatus(); return; }
@@ -593,7 +599,7 @@ function drawRadar() {
 
 /* The log: planes that came within 10 km, kept only on this device. */
 const LOG = {
-  data: { planes: {}, days: {}, since: null, ...store.get('sky.log', {}) }, fresh: new Map(), dirty: false,
+  data: { planes: {}, days: {}, passes: [], since: null, ...store.get('sky.log', {}) }, fresh: new Map(), dirty: false,
   today() { return this.data.days[dayKey()] || []; },
   add(p) {
     if (CFG.demo || p.km > 10) return;
@@ -612,6 +618,12 @@ const LOG = {
     }
     if (p.type && e.t !== p.type || p.reg && e.r !== p.reg || airline && e.a !== airline) { Object.assign(e, { t: p.type || e.t, r: p.reg || e.r, a: airline || e.a }); this.dirty = true; }
     e.last = day;
+    // Passes, newest first. The same plane counts again after 20 minutes away.
+    const time = Date.now(), pass = d.passes.find(x => x.hex === p.hex && time - x.t < 1200e3), r = checkRoute(raw, p);
+    const what = { name: label(p), what: r?.from && r?.to ? `${r.from.code} to ${r.to.code}, ${airline}` : [airline || lookups.get('a:' + p.hex)?.owner, typeName(p.type)].filter(Boolean).join(', ') };
+    if (!pass) d.passes = [{ hex: p.hex, t: time, near: time, km: p.km, ft: p.altFt, ...what }, ...d.passes].slice(0, 30);
+    else { pass.t = time; if (p.km < pass.km) Object.assign(pass, { km: p.km, ft: p.altFt, near: time, ...what }); else if (!pass.what && what.what) Object.assign(pass, what); }
+    this.dirty = true;
     const km = +p.km.toFixed(1); if (!(e.km <= km)) { e.km = km; this.dirty = true; }
   },
   save() {
@@ -633,9 +645,12 @@ function drawLog() {
   const ul = (title, rows) => rows.length ? `<div><h2>${title}</h2><ul>${rows.map(([a, b]) => `<li>${esc(a)}<span>${esc(b)}</span></li>`).join('')}</ul></div>` : '';
   const near = today.reduce((m, x) => !m || x.km < m.km ? x : m, null);
   const uniq = (l, k) => new Set(l.map(x => x[k]).filter(Boolean)).size;
-  const since = new Date(d.since + 'T12:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long' });
-  const nums = [['planes today', today.length], ['airlines today', uniq(today, 'a')], ['aircraft types today', uniq(today, 't')], [`different planes since ${since}`, all.length]];
+  const since = new Date(d.since + 'T12:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+  const nums = [['planes today', today.length], ['airlines today', uniq(today, 'a')], ['aircraft types today', uniq(today, 't')], [`planes since ${since}`, all.length]];
+  const clock = t => new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: CFG.tz }).replace(/\s/g, '');
+  const passes = d.passes.filter(x => dayKey(new Date(x.near)) === dayKey()).sort((a, b) => b.near - a.near).slice(0, 8);
   $('panel').innerHTML = `<div class="big">${nums.map(([t], i) => `<div><span class="flap" id="n${i}"></span><span>${esc(t)}</span></div>`).join('')}</div>
+    ${passes.length ? `<h2>Just passed</h2><div id="passes">${passes.map(x => `<div class="row"><b>${esc(x.name)}</b><span>${esc(x.what || 'Unknown aircraft')}</span><span>${clock(x.near)}, ${dist(x.km)} away at ${fmt(Math.round(x.ft * U().altK / 100) * 100)} ${U().alt.toLowerCase()}</span></div>`).join('')}</div>` : ''}
     <div class="cols">${ul('Airlines today', top(today, x => x.a, 6))}${ul('Aircraft today', top(today, x => typeName(x.t), 6))}
     ${ul('Regular visitors', all.filter(x => x.n > 1).sort((a, b) => b.n - a.n).slice(0, 6).map(x => [[x.r, x.a || typeName(x.t)].filter(Boolean).join(', '), x.n + ' days']))}</div>`;
   nums.forEach(([, n], i) => flap($('n' + i), String(n)));
@@ -733,7 +748,8 @@ $('app').addEventListener('submit', async e => {
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); draw(true); keepAwake(); } });
 addEventListener('online', () => { failures = 0; lastTry = 0; poll(); });
-addEventListener('pointerdown', () => { keepAwake(); idle(); });
+addEventListener('pointerdown', () => { holdUntil = Date.now() + 1500; keepAwake(); idle(); });
+for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { holdUntil = Date.now() + 400; });
 
 if (inFrame && !CFG.demo) { CFG.demo = true; $('place').textContent += ' (preview with sample planes)'; if (!hasLoc()) Object.assign(CFG, { lat: -33.86, lon: 151.21 }); }
 updateClock(); setInterval(updateClock, 15000);
