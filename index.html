@@ -162,7 +162,7 @@
   #globe .gone, #globe .left { fill: none; stroke: var(--ink); stroke-width: 1.8; } #globe .left { stroke-dasharray: 3 3; }
   #globe .end { fill: var(--ink); } #globe .me { fill: var(--bad); stroke: var(--bg); stroke-width: .8; }
   #globe text { font-size: 10px; font-weight: 700; fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
-  .trip { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto auto; gap: 6px 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .trip { display: grid; grid-template-columns: auto minmax(30px, 1fr) auto auto auto; gap: 6px 10px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .trip .flap { --fs: clamp(20px, calc(var(--k) * .036), 32px); }
   .trip .bar { height: 3px; border-radius: 2px; background: var(--line); position: relative; }
   .trip .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--ink); }
@@ -353,7 +353,18 @@ function flap(el, text, len) {
 }
 
 /* ---------- Lookups (adsbdb, free, no key): route by callsign, owner and type by transponder id ---------- */
+const fields = new Map();   // airports met in routes, marked on the radar when in range
 const lookups = new Map();   // key -> value, or undefined while loading
+/* Routes are remembered on this device for a day, so opening the board again doesn't ask for them all again. */
+let routeSave = 0;
+const freshRoutes = {};
+for (const [k, [t, v]] of Object.entries(CFG.demo ? {} : store.get('sky.routes', {}))) if (Date.now() - t < 864e5) { lookups.set(k, v); if (v) for (const a of [v.from, v.to]) if (a?.code && Number.isFinite(a.lat)) fields.set(a.code, a); }
+function keepRoute(k, v) {
+  if (!k.startsWith('r:')) return;
+  clearTimeout(routeSave);
+  freshRoutes[k] = [Date.now(), v];
+  routeSave = setTimeout(() => store.set('sky.routes', Object.fromEntries(Object.entries({ ...store.get('sky.routes', {}), ...freshRoutes }).filter(([, [t]]) => Date.now() - t < 864e5).sort((a, b) => b[1][0] - a[1][0]).slice(0, 400))), 2000);
+}
 const queue = [];
 let busy = 0, redraw = 0;
 function lookup(key, url, pick) {
@@ -367,11 +378,11 @@ function pump() {   // four at a time, so a full board doesn't flood the service
     fetch(url).then(async r => {
       if (!r.ok && r.status !== 404) throw new Error(r.status);
       lookups.set(key, r.ok ? pick((await r.json())?.response) : null);
+      keepRoute(key, lookups.get(key));
       clearTimeout(redraw); redraw = setTimeout(() => draw(true), 60);
     }).catch(() => setTimeout(() => lookups.delete(key), 60e3)).finally(() => { busy--; pump(); });   // failed: try again later
   }
 }
-const fields = new Map();   // airports met in routes, marked on the radar when in range
 const airport = a => {
   if (!a) return null;
   const x = { code: a.iata_code || '', city: a.municipality || a.name || '', lat: a.latitude, lon: a.longitude };
@@ -941,9 +952,9 @@ const spell = min => min < 60 ? `${Math.max(1, Math.round(min))} min` : `${Math.
 const clock12 = t => new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: CFG.tz }).replace(/\s/g, '').toLowerCase();
 function tripText(f, { raw, p, r, eta, left }) {
   if (!f.ok && !f.seen) return [f.failed ? 'Can’t check right now' : 'Looking for it…', f.failed ? 'Trying again in a minute.' : ''];
-  if (!p) return ['Not in the air right now', 'It shows here after take-off. Some flights drop out of range over oceans.'];
+  if (!p) return ['No signal right now', 'It’s either on the ground or out of range, which happens over oceans and some countries. This keeps checking.'];
   const what = [raw?.airline, typeName(p.type), p.reg].filter(Boolean).join(', '), t = Date.now(), min = (eta - t) / 60e3;
-  if (f.air) return [eta ? (min < 4 ? 'Landing now' : `Lands in ${r.to.city} in about ${spell(min)}, ${clock12(eta)} Sydney time`) : 'In the air', `${fmt(Math.round(p.altFt * U().altK / 100) * 100)} ${U().alt.toLowerCase()}, ${fmt(Math.round(p.kt * U().spdK))} ${U().spd.toLowerCase()}, ${left ? dist(left) + ' to go' : dist(p.km) + ' from you'}. ${what}`];
+  if (f.air) return [eta ? (min < 4 ? 'Landing now' : `Lands in ${r.to.city} in about ${spell(min)}, ${clock12(eta)} Sydney time`) : 'In the air', `${fmt(Math.round(p.altFt * U().altK / 100) * 100)} ${U().alt.toLowerCase()}, ${fmt(Math.round(p.kt * U().spdK))} ${U().spd.toLowerCase()}, ${left ? dist(left) + ' to go' : hasLoc() ? dist(p.km) + ' from you' : 'route not known'}. ${what}`];
   if (left < 60) return [`Landed around ${clock12(eta)}`, what];
   if (eta) return [min > 0 ? `Should land around ${clock12(eta)} Sydney time` : `Should have landed around ${clock12(eta)}`, `Out of range since ${clock12(f.seen.t)}. ${what}`];
   return [`Last seen at ${clock12(f.seen.t)}`, what];
@@ -955,10 +966,10 @@ function drawFollow() {
   if (!follows.length) { $('globe').innerHTML = ''; if (!box.textContent) box.innerHTML = '<p style="padding-top:12px">See where any flight in the world is and when it should land. Good for picking someone up.</p>'; return; }
   if (box.dataset.k !== follows.map(f => f.cs).join()) {
     box.dataset.k = follows.map(f => f.cs).join();
-    box.innerHTML = follows.map(f => `<div class="trip" data-trip="${esc(f.cs)}"><span class="flap"></span><span class="bar"><i></i></span><span class="flap"></span><button type="button" data-unfollow="${esc(f.cs)}" aria-label="Stop following ${esc(f.no || f.cs)}">Remove</button><div class="say"><b></b><span></span></div></div>`).join('');
+    box.innerHTML = follows.map(f => `<div class="trip" data-trip="${esc(f.cs)}"><span class="flap"></span><span class="bar"><i></i></span><span class="flap"></span><button type="button" data-share="${esc(f.cs)}">Share</button><button type="button" data-unfollow="${esc(f.cs)}" aria-label="Stop following ${esc(f.no || f.cs)}">Remove</button><div class="say"><b></b><span></span></div></div>`).join('');
   }
   follows.forEach((f, i) => {
-    const v = trip(f), [from, bar, to, , sayEl] = box.children[i].children, [head, sub] = tripText(f, v), raw = v.raw || lookups.get('r:' + f.cs) || (f.ok ? getRoute({ callsign: f.cs }) : null);
+    const v = trip(f), [from, bar, to, , , sayEl] = box.children[i].children, [head, sub] = tripText(f, v), raw = v.raw || lookups.get('r:' + f.cs) || (f.ok ? getRoute({ callsign: f.cs }) : null);
     const route = v.p ? v.r : raw;
     flap(from, route?.from?.code || '---', 3); flap(to, route?.to?.code || '---', 3);
     bar.firstChild.style.width = (v.r?.done ?? 0) * 100 + '%';
@@ -994,6 +1005,15 @@ function drawGlobe() {
   const end = (q, code) => { const [x, y] = flat(q); return `<circle class="end" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3"/><text x="${x.toFixed(1)}" y="${(y + (y > 78 ? -7 : 14)).toFixed(1)}">${esc(code)}</text>`; };
   el.innerHTML = `<svg viewBox="-100 -100 200 200" role="img" aria-label="Map of ${esc(label(v.p))} between ${esc(a.city)} and ${esc(b.city)}"><defs><clipPath id="round"><circle r="98"/></clipPath></defs><g clip-path="url(#round)"><circle class="sea" r="98"/><path class="land" d="${land.filter(l => R < 200 || l.some(q => dot(q, mid) > .8)).map(path).join('Z')}Z"/>
     <path class="gone" d="${path(arc(A, P))}"/><path class="left" d="${path(arc(P, B))}"/></g><circle class="rim" r="98"/>${end(A, a.code)}${end(B, b.code)}<path class="me" transform="translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${turnTo.toFixed(0)})" d="${PLANE}"/></svg>`;
+}
+/* A link that opens straight on this flight. It holds the flight number only, never where you are. */
+async function shareFlight(cs, btn) {
+  const f = follows.find(x => x.cs === cs), raw = lookups.get('r:' + cs), no = raw?.flightNo || f?.no || cs, url = `${location.origin}${location.pathname}?follow=${cs}`;
+  const text = `See where ${no} is${raw?.from && raw?.to ? `, ${raw.from.city} to ${raw.to.city},` : ''} and when it lands`;
+  try {
+    if (navigator.share) return await navigator.share({ title: no, text, url });
+    await navigator.clipboard.writeText(url); btn.textContent = 'Link copied';
+  } catch (e) { if (e.name !== 'AbortError') btn.textContent = 'Couldn’t share'; }
 }
 function followAlerts() {
   if (SET.alerts === 'off' || alertUntil) return;
@@ -1090,6 +1110,7 @@ function wakeSound() {
 }
 function chime() {
   if (!audio) return;
+  if (audio.state !== 'running') audio.resume();
   [[880, 0], [659, .28]].forEach(([f, at]) => {
     const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
     o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .9);
@@ -1125,7 +1146,7 @@ function drawInfo() {
     ['Seen here', seen?.n ? `${seen.n === 1 ? 'today for the first time' : `on ${seen.n} days`}${seen.km != null ? `, closest ${dist(seen.km)}` : ''}` : ''],
   ].filter(x => x[1]);
   const watched = reg && SET.words.some(w => w.toLowerCase() === reg.toLowerCase());
-  const html = `<div class="info"><div>${picture(type, icao, airline, reg)}<b>${esc([airline, typeName(type)].filter(Boolean).join(', ') || 'Unknown aircraft')}</b><div class="chips">${isFlight(p.callsign) ? `<button type="button" data-follow="${esc(p.callsign)}">Follow ${esc(label(p))}</button>` : ''}${reg ? `<button type="button" data-watchreg="${esc(reg)}" aria-pressed="${!!watched}">${watched ? 'Alert is on for' : 'Alert me to'} ${esc(reg)}</button>` : ''}<button type="button" data-close="1">Close</button></div></div>
+  const html = `<div class="info"><div>${picture(type, icao, airline, reg)}<b>${esc([airline, typeName(type)].filter(Boolean).join(', ') || 'Unknown aircraft')}</b><div class="chips">${isFlight(p.callsign) ? `<button type="button" data-follow="${esc(p.callsign)}">Follow ${esc(label(p))}</button>` : ''}${reg ? `<button type="button" data-watchreg="${esc(reg)}" aria-pressed="${!!watched}">${watched ? 'Alert is on for' : 'Alert me to'} ${esc(reg)}</button>` : ''}${isFlight(p.callsign) ? `<button type="button" data-share="${esc(p.callsign)}">Share</button>` : ''}<button type="button" data-close="1">Close</button></div></div>
     <dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl></div>`;
   const key = html.replace(/(id="|#)[a-z]+\d+\w*/g, '');   // drawings get new ids every time
   if ($('panel').dataset.k !== key || !$('panel').firstChild) { const at = $('panel').scrollTop; $('panel').dataset.k = key; $('panel').innerHTML = html; $('panel').scrollTop = at; }
@@ -1368,6 +1389,7 @@ $('app').addEventListener('click', e => {
   const hit = e.target.closest('[data-hex]'), set = e.target.closest('[data-set]');
   if (e.target.closest('#mini')) open('radar');
   else if (view === 'main' && shown && e.target.closest('#pic, #flight')) { infoHex = shown; open('info'); }
+  else if (e.target.dataset.share) shareFlight(e.target.dataset.share, e.target);
   else if (e.target.dataset.close) open('main');
   else if (e.target.dataset.watchreg) {
     const w = e.target.dataset.watchreg, on = SET.words.some(x => x.toLowerCase() === w.toLowerCase());
@@ -1376,11 +1398,11 @@ $('app').addEventListener('click', e => {
   }
   else if (hit) { pin = { hex: hit.dataset.hex, until: Date.now() + 300e3 }; shown = pin.hex; $('alert').hidden = true; open('main'); }
   else if (e.target.dataset.range) { SET.range = e.target.dataset.range; store.set('sky.settings', SET); $('rows').innerHTML = ''; $('rows').dataset.h = ''; draw(true); }
-  else if (e.target.closest('[data-trip]') && !e.target.dataset.unfollow) { globePick = e.target.closest('[data-trip]').dataset.trip; drawGlobe(); }
+  else if (e.target.closest('[data-trip]') && !e.target.closest('button')) { globePick = e.target.closest('[data-trip]').dataset.trip; drawGlobe(); }
   else if (e.target.closest('[data-goto]')) { boardTab = 'follow'; $('alert').hidden = true; open('board'); }
   else if (e.target.closest('[data-follow]')) { addFollow(e.target.closest('[data-follow]').dataset.follow); boardTab = 'follow'; if (view === 'board') { $('boardRows').innerHTML = ''; draw(true); } else open('board'); }
   else if (e.target.dataset.unfollow) { follows = follows.filter(f => f.cs !== e.target.dataset.unfollow); saveFollows(); $('trips').innerHTML = ''; $('trips').dataset.k = ''; draw(true); }
-  else if (e.target.closest('[data-tab]')) { boardTab = e.target.closest('[data-tab]').dataset.tab; $('boardRows').innerHTML = ''; pollFollow(); draw(true); }
+  else if (e.target.closest('[data-tab]')) { boardTab = e.target.closest('[data-tab]').dataset.tab; if (boardTab !== 'follow' && !hasLoc()) return open('ask'); $('boardRows').innerHTML = ''; pollFollow(); draw(true); }
   else if (set) { SET[set.dataset.set] = set.dataset.v; store.set('sky.settings', SET); updateClock(); drawSettings(); if (set.dataset.set === 'alerts') { wakeSound(); if (SET.alerts === 'chime' || SET.alerts === 'speak') chime(); if (SET.alerts === 'speak') setTimeout(() => say('Alerts are on.'), 900); } }
   else if (e.target.dataset.watch) { const k = e.target.dataset.watch; SET.watch = SET.watch.includes(k) ? SET.watch.filter(x => x !== k) : [...SET.watch, k]; store.set('sky.settings', SET); drawSettings(); }
   else if (e.target.dataset.word) { SET.words = SET.words.filter((_, i) => i !== +e.target.dataset.word); store.set('sky.settings', SET); drawSettings(); }
@@ -1417,7 +1439,7 @@ $('app').addEventListener('submit', async e => {
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); if (view === 'find') open('main'); }
-  else if (!fixedPlace && hiddenAt && Date.now() - hiddenAt > 1800e3) open('ask');
+  else if (!fixedPlace && hiddenAt && Date.now() - hiddenAt > 1800e3 && !(view === 'board' && boardTab === 'follow' && !hasLoc())) open('ask');
   if (!document.hidden) { poll(); draw(true); keepAwake(); }
 });
 addEventListener('online', () => { failures = 0; lastTry = 0; poll(); });
@@ -1428,8 +1450,9 @@ if (inFrame && !CFG.demo) { CFG.demo = true; $('place').textContent += ' (previe
 updateClock(); setInterval(updateClock, 15000);
 if (!fixedPlace) {
   let back = null; try { back = JSON.parse(sessionStorage.getItem('sky.back')); sessionStorage.removeItem('sky.back'); } catch {}
-  if (back?.gps) startGps(); else if (Number.isFinite(back?.lat)) useHome(back); else open('ask');
+  if (back?.gps) startGps(); else if (Number.isFinite(back?.lat)) useHome(back); else if (!q.has('follow')) open('ask');
 }
+if (q.has('follow')) { boardTab = 'follow'; open('board'); addFollow(q.get('follow')).then(bad => { if (bad && $('followMsg')) $('followMsg').textContent = bad; }); }
 poll(); setInterval(() => { poll(); if (view === 'board') pollWide(); pollFollow(); pollWeather(); draw(); checkAlerts(); }, 1000);
 keepAwake();
 

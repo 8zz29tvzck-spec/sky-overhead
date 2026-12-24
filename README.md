@@ -7,7 +7,7 @@ A live plane-spotting display for a phone Home Screen or an 800×480 wall frame.
 - **Find:** point the phone at the sky and plane names appear where the planes are, over the camera picture if it is allowed (the picture never leaves the phone). The sun and moon are marked too, which shows whether the compass is right; drag to correct it. Without a motion sensor, drag to look around.
 - **Radar:** every plane within 28, 56 or 93 km, nearby airports, and the next plane due to pass close by. Tap a plane to put it on the display for five minutes.
 - **Board:** arrivals and departures at the airports within 70 km, with estimated times. While it is open it asks for planes within 150 nautical miles once a minute.
-- **Follow a flight** (in Board): type a flight number, or tap one on the board, to see where it is anywhere in the world, with its route on a globe, and when it should land. With alerts on, it says so about 30 minutes before landing.
+- **Follow a flight** (in Board): type a flight number, or tap one on the board, to see where it is anywhere in the world, with its route on a globe, and when it should land. With alerts on, it says so about 30 minutes before landing. Share sends a link (`?follow=QFA2`) that opens straight on that flight.
 - **Alerts** (in Settings, off to begin with): a banner, chime or spoken message when a plane you chose is coming. Works while the page is open. Sounds stay off from 10pm to 7am unless you change that.
 - **Collection** (in Log): every aircraft type and airline seen from here, kept only on the device.
 - **Weather:** the temperature by the clock, and a note when a plane is probably behind cloud, from Open-Meteo.
