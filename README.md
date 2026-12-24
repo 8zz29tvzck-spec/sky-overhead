@@ -5,6 +5,9 @@ A live plane-spotting display for a phone Home Screen or an 800×480 wall frame.
 - **Main view:** where to look and when the plane will be closest, how far along its route it is, and a small radar.
 - **Radar:** every plane nearby. Tap one to put it on the display for five minutes.
 - **Board:** arrivals and departures at the airports within 70 km, with estimated times. While it is open it asks for planes within 150 nautical miles once a minute.
+- **Alerts** (in Settings, off to begin with): a banner, chime or spoken message when a plane you chose is coming. Works while the page is open.
+- **Collection** (in Log): every aircraft type and airline seen from here, kept only on the device.
+- **Weather:** the temperature by the clock, and a note when a plane is probably behind cloud, from Open-Meteo.
 - **Log:** what just passed and when, plus daily counts, for planes that came within 10 km while the page was open. It is kept only on the device.
 - **Settings:** location, units, airline flights only, and light or dark.
 

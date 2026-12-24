@@ -149,6 +149,17 @@
   .bst b, .bst i { display: block; overflow: hidden; text-overflow: ellipsis; font-style: normal; }
   .bst b.soon { color: var(--ok); }
   .bst i { font-size: 12px; color: var(--ink-2); }
+  #alert { position: fixed; z-index: 5; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); max-width: min(92vw, 620px); }
+  #alert button { display: block; text-align: left; border: 0; border-radius: 14px; padding: 12px 20px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 400; line-height: 1.35; box-shadow: 0 6px 24px rgb(0 0 0 / .28); }
+  #alert button.bad { background: var(--bad); color: #fff; }
+  #alert b { display: block; font-size: 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .set form.word { display: flex; gap: 8px; flex: 1 1 260px; }
+  .set form.word input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); }
+  .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 18px; margin: 0 0 18px; }
+  .types > div { font-size: 12px; color: var(--ink-2); min-width: 0; }
+  .types svg { display: block; width: 100%; height: 48px; margin-bottom: 4px; }
+  .types b { display: block; font-size: 13px; color: var(--ink); }
   #ask { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; text-align: center; }
   #ask h1 { font-size: calc(var(--k) * .042); letter-spacing: -.02em; margin: 0 0 4px; }
   #ask div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: min(100%, 560px); }
@@ -186,6 +197,7 @@
   <section id="pic"></section>
   <section id="stats"></section>
   <section id="panel"></section>
+  <div id="alert" role="alert" hidden></div>
 </div>
 
 <script src="liveries.js"></script>
@@ -206,7 +218,7 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-const SET = { units: 'metric', theme: 'auto', show: 'all', ...store.get('sky.settings', {}) };
+const SET = { units: 'metric', theme: 'auto', show: 'all', alerts: 'off', watch: ['emergency', 'military', 'rare'], words: [], ...store.get('sky.settings', {}) };
 if (q.get('theme')) SET.theme = q.get('theme');
 
 /* Tail and cheatline colour for each airline (ICAO code). Approximate brand colours from public liveries;
@@ -541,6 +553,7 @@ function badge(p) {
   if (p.squawk === '7700' || (p.emergency && p.emergency !== 'none')) return ['Emergency declared', true];
   if (p.military) return ['Military'];
   if (LOG.fresh.has(p.hex)) return [LOG.fresh.get(p.hex)];
+  if (behindCloud(p)) return ['Probably behind cloud'];
   return [''];
 }
 
@@ -678,7 +691,7 @@ const LOG = {
       e = d.planes[p.hex] = { n: 0, ...e }; e.n++; d.since ||= day;
       this.dirty = true;
     }
-    if (p.type && e.t !== p.type || p.reg && e.r !== p.reg || airline && e.a !== airline) { Object.assign(e, { t: p.type || e.t, r: p.reg || e.r, a: airline || e.a }); this.dirty = true; }
+    if (p.type && e.t !== p.type || p.reg && e.r !== p.reg || airline && e.a !== airline || icao && !e.c) { Object.assign(e, { t: p.type || e.t, r: p.reg || e.r, a: airline || e.a, c: icao || e.c }); this.dirty = true; }
     e.last = day;
     // Passes, newest first. The same plane counts again after 20 minutes away.
     const time = Date.now(), pass = d.passes.find(x => x.hex === p.hex && time - x.t < 1200e3), r = checkRoute(raw, p);
@@ -700,7 +713,30 @@ const LOG = {
 };
 setInterval(() => { planes.forEach(p => LOG.add(p)); LOG.save(); }, 10e3);
 
+/* ---------- Collection: every type and airline seen from here, drawn in the colours of the last one seen ---------- */
+let logTab = 'today';
+const STILL = ['A388', 'A359', 'A35K', 'A339', 'A333', 'A332', 'A21N', 'A20N', 'B738', 'B38M', 'B744', 'B748', 'B77W', 'B789', 'B78X', 'BCS3', 'DH8D', 'AT76', 'SF34', 'C130', 'C17', 'E737', 'P8', 'PC12', 'A139', 'H60'];
+function picture(type, icao, name, reg) {
+  const fam = familyOf(type), color = AIRLINES[icao] || '#7b8494';
+  return (fam === 'wide' || fam === 'narrow') && window.Livery ? Livery.svg({ icao: icao || '', wide: fam === 'wide', reg: reg || '', name: name || '', color, type })
+    : window.Livery?.small?.({ family: fam, type, reg: reg || '', name: name || '', color, icao: icao || '' }) || `<svg viewBox="0 0 660 200" aria-hidden="true">${SHAPES[fam](color)}</svg>`;
+}
+const logTabs = () => `<div class="boardHead"><button type="button" data-log="today" aria-pressed="${logTab === 'today'}">Today</button><button type="button" data-log="all" aria-pressed="${logTab === 'all'}">Collection</button></div>`;
+function drawCollection() {
+  const types = new Map(), lines = new Map(), byName = Object.fromEntries(Object.entries(window.Livery?.TOP || {}).map(([k, v]) => [v.name, k]));
+  for (const e of Object.values(LOG.data.planes)) {
+    if (e.t && TYPE_LIST[e.t]) { const x = types.get(e.t) || { n: 0, km: 99, last: null }; x.n++; x.km = Math.min(x.km, e.km ?? 99); if (!x.last || (e.last > x.last.last) || !x.last.a && e.a) x.last = e; types.set(e.t, x); }
+    if (e.a && (e.c || byName[e.a])) lines.set(e.a, (lines.get(e.a) || 0) + 1);
+  }
+  const still = STILL.filter(t => !types.has(t)).map(typeName);
+  $('panel').innerHTML = logTabs() + `<h2>${types.size} aircraft ${types.size === 1 ? 'type' : 'types'} spotted</h2>
+    <div class="types">${[...types].sort((a, b) => b[1].n - a[1].n).map(([t, x]) => `<div>${picture(t, x.last.c || byName[x.last.a], x.last.a, x.last.r)}<b>${esc(typeName(t))}</b>${x.n} ${x.n === 1 ? 'plane' : 'planes'}${x.km < 99 ? `, closest ${dist(x.km)}` : ''}</div>`).join('')}</div>
+    ${lines.size ? `<h2>${lines.size} ${lines.size === 1 ? 'airline' : 'airlines'}</h2><p>${[...lines].sort((a, b) => b[1] - a[1]).map(([a, n]) => `${esc(a)} (${n})`).join(', ')}</p><br>` : ''}
+    ${still.length ? `<h2>Still to spot</h2><p>${still.map(esc).join(', ')}</p>` : ''}`;
+}
+
 function drawLog() {
+  if (logTab === 'all' && Object.keys(LOG.data.planes).length) return drawCollection();
   const d = LOG.data, today = LOG.today().map(h => d.planes[h]).filter(Boolean), all = Object.values(d.planes);
   if (!all.length) { $('panel').innerHTML = '<h2>Planes seen here</h2><p>Nothing yet. Planes that come within 10 km while this page is open are counted here, and kept only on this device.</p>'; return; }
   const top = (list, f, n) => { const c = new Map(); list.forEach(x => { const k = f(x); if (k) c.set(k, (c.get(k) || 0) + 1); }); return [...c].sort((a, b) => b[1] - a[1]).slice(0, n); };
@@ -711,7 +747,7 @@ function drawLog() {
   const nums = [['planes today', today.length], ['airlines today', uniq(today, 'a')], ['aircraft types today', uniq(today, 't')], [`planes since ${since}`, all.length]];
   const clock = t => new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: CFG.tz }).replace(/\s/g, '');
   const passes = d.passes.filter(x => dayKey(new Date(x.near)) === dayKey()).sort((a, b) => b.near - a.near).slice(0, 8);
-  $('panel').innerHTML = `<div class="big">${nums.map(([t], i) => `<div><span class="flap" id="n${i}"></span><span>${esc(t)}</span></div>`).join('')}</div>
+  $('panel').innerHTML = logTabs() + `<div class="big">${nums.map(([t], i) => `<div><span class="flap" id="n${i}"></span><span>${esc(t)}</span></div>`).join('')}</div>
     ${passes.length ? `<h2>Just passed</h2><div id="passes">${passes.map(x => `<div class="row"><b>${esc(x.name)}</b><span>${esc(x.what || 'Unknown aircraft')}</span><span>${clock(x.near)}, ${dist(x.km)} away at ${fmt(Math.round(x.ft * U().altK / 100) * 100)} ${U().alt.toLowerCase()}</span></div>`).join('')}</div>` : ''}
     <div class="cols">${ul('Airlines today', top(today, x => x.a, 6))}${ul('Aircraft today', top(today, x => typeName(x.t), 6))}
     ${ul('Regular visitors', all.filter(x => x.n > 1).sort((a, b) => b.n - a.n).slice(0, 6).map(x => [[x.r, x.a || typeName(x.t)].filter(Boolean).join(', '), x.n + ' days']))}</div>`;
@@ -787,14 +823,99 @@ function demoBoard() {
     at('VOZ816', 'VA816', 'Virgin Australia', 'B738', 'SYD', 'MEL', 14, 210, 5200, 1900, 250), at('QFA143', 'QF143', 'Qantas', 'A332', 'SYD', 'AKL', 120, 110, 29000, 1200, 440)];
 }
 
+/* ---------- Weather beside the clock (Open-Meteo, no key; asked for a rounded location every 20 minutes) ---------- */
+let sky = null, skyTry = 0;
+async function pollWeather() {
+  if (!hasLoc() || CFG.demo || document.hidden || Date.now() - skyTry < 1200e3) return;
+  skyTry = Date.now();
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${CFG.lat.toFixed(1)}&longitude=${CFG.lon.toFixed(1)}&current=temperature_2m,cloud_cover_low,cloud_cover_mid`);
+    if (!r.ok) throw new Error(r.status);
+    const c = (await r.json()).current; sky = { t: Date.now(), temp: c.temperature_2m, low: c.cloud_cover_low, mid: c.cloud_cover_mid };
+  } catch (e) { console.warn('weather', e); }
+  updateClock();
+}
+const skyNow = () => sky && Date.now() - sky.t < 5400e3 ? sky : null;
+/* Low cloud tops out near 10,000 ft and middle cloud near 26,000 ft, so only planes well above a nearly full layer count. */
+const behindCloud = p => { const s = skyNow(); return !!s && (s.low >= 85 && p.altFt > 10000 || s.mid >= 90 && p.altFt > 26000); };
+
+/* ---------- Alerts: tell people when a plane they care about is coming ---------- */
+const WATCH = {
+  emergency: ['Emergencies', p => p.squawk === '7700' || (p.emergency && p.emergency !== 'none')],
+  military: ['Military', p => p.military],
+  rare: ['First of its type here', p => /^First /.test(LOG.fresh.get(p.hex) || '')],
+  a380: ['Airbus A380', p => p.type === 'A388'],
+  b747: ['Boeing 747', p => /^B74/.test(p.type)],
+  heli: ['Helicopters', p => familyOf(p.type, p.cat) === 'heli'],
+  over: ['Right overhead', (p, c) => Math.min(p.km, c.t > 0 ? c.km : 99) < 1.5],
+};
+const alerted = new Map();   // hex: when, so one plane alerts once an hour
+let alertUntil = 0, audio = null;
+const airlineOf = p => getCached(p)?.airline || (isFlight(p.callsign) && window.Livery?.TOP[p.callsign.slice(0, 3)]?.name) || '';
+function matchesWord(p, w) {
+  const k = w.toLowerCase().replace(/[^a-z0-9]/g, ''), eq = x => (x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (k.length < 2) return false;
+  return [getCached(p)?.flightNo, p.callsign, p.reg, p.type].some(x => eq(x) === k) || k.length > 2 && [airlineOf(p), typeName(p.type)].some(x => eq(x).includes(k));
+}
+function checkAlerts() {
+  const t = Date.now();
+  if (alertUntil && t > alertUntil) { alertUntil = 0; $('alert').hidden = true; }
+  if (SET.alerts === 'off' || alertUntil || view === 'ask') return;
+  for (const p of planes) {
+    if (t - (alerted.get(p.hex) || 0) < 3600e3) continue;
+    const c = closest(p), coming = c.t > 0 && c.t < 420 && c.km < 10;
+    if (!coming && p.km > 6) continue;
+    if (!SET.watch.some(k => WATCH[k]?.[1](p, c)) && !SET.words.some(w => matchesWord(p, w))) continue;
+    alerted.set(p.hex, t); return showAlert(p, c, coming);
+  }
+}
+function alertText(p, c, coming) {
+  const raw = getCached(p), type = typeName(p.type), flight = raw?.flightNo || p.callsign || p.reg, airline = airlineOf(p);
+  const what = [WATCH.emergency[1](p) && 'Emergency:', p.military && 'Military', airline, type].filter(Boolean).join(' ') || 'Aircraft';
+  const r = checkRoute(raw, p), min = Math.round(c.t / 60);
+  const where = coming ? `Coming from the ${WORDS[p.dir] || p.dir}, closest ${min < 1 ? 'in under a minute' : 'in ' + min + (min === 1 ? ' minute' : ' minutes')}` : `${dist(p.km)} away, look ${WORDS[p.dir] || p.dir}`;
+  return { what, flight, where, from: r?.from?.city, to: r?.to?.city };
+}
+function showAlert(p, c, coming) {
+  const a = alertText(p, c, coming);
+  $('alert').innerHTML = `<button type="button" data-hex="${esc(p.hex)}"${WATCH.emergency[1](p) ? ' class="bad"' : ''}><b>${esc(a.what)}${a.flight ? ' ' + esc(a.flight) : ''}</b>${esc([a.from && a.to && `${a.from} to ${a.to}`, a.where].filter(Boolean).join('. '))}</button>`;
+  $('alert').hidden = false; alertUntil = Date.now() + 20e3;
+  if (SET.alerts === 'chime' || SET.alerts === 'speak') chime();
+  if (SET.alerts === 'speak') setTimeout(() => say(`${a.what}. ${a.from && a.to ? `${a.from} to ${a.to}. ` : ''}${a.where}.`), 900);
+}
+/* Phones only allow sound after a tap, so the first tap on the page prepares it. */
+function wakeSound() {
+  if (SET.alerts !== 'chime' && SET.alerts !== 'speak') return;
+  try {
+    if (!audio) { audio = new (window.AudioContext || webkitAudioContext)(); if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } }
+    if (audio.state !== 'running') audio.resume();
+  } catch {}
+}
+function chime() {
+  if (!audio) return;
+  [[880, 0], [659, .28]].forEach(([f, at]) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+    o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .9);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 1);
+  });
+}
+function say(text) {
+  if (!window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'en-AU'; speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+
 function drawSettings() {
   const opts = (key, list) => list.map(([v, t]) => `<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${SET[key] === v}">${t}</button>`).join('');
   $('panel').innerHTML = `
     <div class="set"><span>Location</span>${locForm(true)}<button id="useGps" type="button">Use my location</button><p id="addrMsg" role="status"></p></div>
     <div class="set"><span>Units</span>${opts('units', [['metric', 'ft, km/h, km'], ['allmetric', 'm, km/h, km'], ['pilot', 'ft, knots, nm']])}</div>
     <div class="set"><span>Planes</span>${opts('show', [['all', 'Everything'], ['airline', 'Airline flights only']])}</div>
+    <div class="set"><span>Alerts</span>${opts('alerts', [['off', 'Off'], ['quiet', 'On screen'], ['chime', 'Chime'], ['speak', 'Chime and voice']])}</div>
+    ${SET.alerts === 'off' ? '' : `<div class="set"><span>Alert me to</span><div class="chips">${Object.entries(WATCH).map(([k, [t]]) => `<button type="button" data-watch="${k}" aria-pressed="${SET.watch.includes(k)}">${t}</button>`).join('')}${SET.words.map((w, i) => `<button type="button" data-word="${i}" aria-pressed="true" aria-label="Remove ${esc(w)}">${esc(w)} ×</button>`).join('')}</div></div>
+    <div class="set"><span>Also watch</span><form class="word"><input id="wordInput" type="text" autocomplete="off" placeholder="Flight, airline, aircraft or registration" aria-label="Flight, airline, aircraft or registration to watch"><button type="submit">Add</button></form></div>
+    <p class="credit">Alerts work while this page is open.${SET.alerts === 'quiet' ? '' : ' Tap the screen once after opening it so sound can play, and check the phone isn’t on silent.'}</p>`}
     <div class="set"><span>Colours</span>${opts('theme', [['auto', 'Dark at night'], ['day', 'Always light'], ['night', 'Always dark']])}</div>
-    <p class="credit">Flight data: <a href="https://adsb.lol">adsb.lol</a> (ODbL), <a href="https://adsb.fi">adsb.fi</a>, <a href="https://avioadsb.org">AvioADSB</a> (CC BY-NC 4.0), <a href="https://flyitalyadsb.com">FlyItalyADSB</a> (CC BY-SA 4.0) or <a href="https://opensky-network.org">OpenSky</a>. Routes: <a href="https://www.adsbdb.com">adsbdb</a>. Addresses: <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.${source ? " Planes are coming from " + esc(source.replace(" (key)", "")) + " right now." : ""}</p>`;
+    <p class="credit">Flight data: <a href="https://adsb.lol">adsb.lol</a> (ODbL), <a href="https://adsb.fi">adsb.fi</a>, <a href="https://avioadsb.org">AvioADSB</a> (CC BY-NC 4.0), <a href="https://flyitalyadsb.com">FlyItalyADSB</a> (CC BY-SA 4.0) or <a href="https://opensky-network.org">OpenSky</a>. Routes: <a href="https://www.adsbdb.com">adsbdb</a>. Addresses: <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Weather: <a href="https://open-meteo.com">Open-Meteo</a> (CC BY 4.0).${source ? " Planes are coming from " + esc(source.replace(" (key)", "")) + " right now." : ""}</p>`;
 }
 
 /* ---------- Status and clock ---------- */
@@ -811,7 +932,7 @@ function setStatus() {
 function updateClock() {
   const d = new Date();
   $('clock').textContent = new Intl.DateTimeFormat('en-AU', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: CFG.tz })
-    .format(d).replace(/\s?([ap])\.?m\.?/i, (m, x) => x.toLowerCase() + 'm');
+    .format(d).replace(/\s?([ap])\.?m\.?/i, (m, x) => x.toLowerCase() + 'm') + (skyNow() ? ` · ${Math.round(skyNow().temp)}°` : '');
   const h = parseInt(new Intl.DateTimeFormat('en-AU', { hour: '2-digit', hour12: false, timeZone: CFG.tz }).format(d), 10) % 24;
   const night = SET.theme === 'night' || (SET.theme !== 'day' && (h < 6 || h >= 19));
   document.documentElement.classList.toggle('night', night);
@@ -868,15 +989,23 @@ $('tabs').addEventListener('click', e => { const v = e.target.closest('button')?
 $('app').addEventListener('click', e => {
   const hit = e.target.closest('[data-hex]'), set = e.target.closest('[data-set]');
   if (e.target.closest('#mini')) open('radar');
-  else if (hit) { pin = { hex: hit.dataset.hex, until: Date.now() + 300e3 }; shown = pin.hex; open('main'); }
+  else if (hit) { pin = { hex: hit.dataset.hex, until: Date.now() + 300e3 }; shown = pin.hex; $('alert').hidden = true; open('main'); }
   else if (e.target.closest('[data-tab]')) { boardTab = e.target.closest('[data-tab]').dataset.tab; $('boardRows').innerHTML = ''; draw(true); }
-  else if (set) { SET[set.dataset.set] = set.dataset.v; store.set('sky.settings', SET); updateClock(); drawSettings(); }
+  else if (set) { SET[set.dataset.set] = set.dataset.v; store.set('sky.settings', SET); updateClock(); drawSettings(); if (set.dataset.set === 'alerts') { wakeSound(); if (SET.alerts === 'chime' || SET.alerts === 'speak') chime(); if (SET.alerts === 'speak') setTimeout(() => say('Alerts are on.'), 900); } }
+  else if (e.target.dataset.watch) { const k = e.target.dataset.watch; SET.watch = SET.watch.includes(k) ? SET.watch.filter(x => x !== k) : [...SET.watch, k]; store.set('sky.settings', SET); drawSettings(); }
+  else if (e.target.dataset.word) { SET.words = SET.words.filter((_, i) => i !== +e.target.dataset.word); store.set('sky.settings', SET); drawSettings(); }
+  else if (e.target.closest('[data-log]')) { logTab = e.target.closest('[data-log]').dataset.log; drawLog(); }
   else if (e.target.id === 'useGps') { CFG.place = ''; setPlaceName(''); CFG.lat = CFG.lon = NaN; tracks.clear(); lastOk = 0; locating = true; open('main'); startGps(); }
   else if (e.target.id === 'useHome') { useHome(store.get(HOME_KEY, null)); open('main'); }
 });
 /* Address entry: look up with OpenStreetMap's Nominatim (one search per submit). */
 $('app').addEventListener('submit', async e => {
   e.preventDefault();
+  if (e.target.classList.contains('word')) {
+    const w = $('wordInput').value.trim().slice(0, 30);
+    if (w && SET.words.length < 20 && !SET.words.some(x => x.toLowerCase() === w.toLowerCase())) { SET.words = [...SET.words, w]; store.set('sky.settings', SET); }
+    return drawSettings();
+  }
   const text = $('addrInput').value.trim(), say = m => { if ($('addrMsg')) $('addrMsg').textContent = m; };
   if (!text) return;
   say('Finding that address…');
@@ -896,7 +1025,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { poll(); draw(true); keepAwake(); }
 });
 addEventListener('online', () => { failures = 0; lastTry = 0; poll(); });
-addEventListener('pointerdown', () => { holdUntil = Date.now() + 1500; keepAwake(); idle(); });
+addEventListener('pointerdown', () => { holdUntil = Date.now() + 1500; keepAwake(); idle(); wakeSound(); });
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { holdUntil = Date.now() + 400; });
 
 if (inFrame && !CFG.demo) { CFG.demo = true; $('place').textContent += ' (preview with sample planes)'; if (!hasLoc()) Object.assign(CFG, { lat: -33.86, lon: 151.21 }); }
@@ -905,7 +1034,7 @@ if (!fixedPlace) {
   let back = null; try { back = JSON.parse(sessionStorage.getItem('sky.back')); sessionStorage.removeItem('sky.back'); } catch {}
   if (back?.gps) startGps(); else if (Number.isFinite(back?.lat)) useHome(back); else open('ask');
 }
-poll(); setInterval(() => { poll(); if (view === 'board') pollWide(); draw(); }, 1000);
+poll(); setInterval(() => { poll(); if (view === 'board') pollWide(); pollWeather(); draw(); checkAlerts(); }, 1000);
 keepAwake();
 
 /* A wall frame stays open for weeks, so load new versions of this page by itself. */
