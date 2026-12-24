@@ -152,6 +152,16 @@
   .bst b { font-weight: 600; }
   form.word { display: flex; gap: 8px; }
   form.word input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); }
+  @media (max-aspect-ratio: 1/1) { #globe { width: min(34vh, 66vw) !important; } }
+  #world { display: flex; gap: 20px; align-items: flex-start; }
+  #left { flex: 1; }
+  #globe { flex: none; width: min(34vw, 66vh); }
+  #globe:empty { display: none; }
+  #globe svg { display: block; width: 100%; }
+  #globe .sea { fill: var(--shade); } #globe .land { fill: var(--ink-2); fill-opacity: .45; } #globe .rim { fill: none; stroke: var(--line); }
+  #globe .gone, #globe .left { fill: none; stroke: var(--ink); stroke-width: 1.8; } #globe .left { stroke-dasharray: 3 3; }
+  #globe .end { fill: var(--ink); } #globe .me { fill: var(--bad); stroke: var(--bg); stroke-width: .8; }
+  #globe text { font-size: 10px; font-weight: 700; fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
   .trip { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto auto; gap: 6px 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .trip .flap { --fs: clamp(20px, calc(var(--k) * .036), 32px); }
   .trip .bar { height: 3px; border-radius: 2px; background: var(--line); position: relative; }
@@ -940,12 +950,12 @@ function tripText(f, { raw, p, r, eta, left }) {
 }
 function drawFollow() {
   const el = $('boardRows');
-  if (!$('followInput')) el.innerHTML = `<form class="word" data-form="follow"><input id="followInput" type="text" autocomplete="off" autocapitalize="characters" placeholder="Flight number, like QF1" aria-label="Flight number"><button type="submit">Follow</button></form><p id="followMsg" role="status"></p><div id="trips"></div>`;
+  if (!$('followInput')) el.innerHTML = `<div id="world"><div id="left"><form class="word" data-form="follow"><input id="followInput" type="text" autocomplete="off" autocapitalize="characters" placeholder="Flight number, like QF1" aria-label="Flight number"><button type="submit">Follow</button></form><p id="followMsg" role="status"></p><div id="trips"></div></div><div id="globe"></div></div>`;
   const box = $('trips');
-  if (!follows.length) { if (!box.textContent) box.innerHTML = '<p style="padding-top:12px">See where any flight in the world is and when it should land. Good for picking someone up.</p>'; return; }
+  if (!follows.length) { $('globe').innerHTML = ''; if (!box.textContent) box.innerHTML = '<p style="padding-top:12px">See where any flight in the world is and when it should land. Good for picking someone up.</p>'; return; }
   if (box.dataset.k !== follows.map(f => f.cs).join()) {
     box.dataset.k = follows.map(f => f.cs).join();
-    box.innerHTML = follows.map(f => `<div class="trip"><span class="flap"></span><span class="bar"><i></i></span><span class="flap"></span><button type="button" data-unfollow="${esc(f.cs)}" aria-label="Stop following ${esc(f.no || f.cs)}">Remove</button><div class="say"><b></b><span></span></div></div>`).join('');
+    box.innerHTML = follows.map(f => `<div class="trip" data-trip="${esc(f.cs)}"><span class="flap"></span><span class="bar"><i></i></span><span class="flap"></span><button type="button" data-unfollow="${esc(f.cs)}" aria-label="Stop following ${esc(f.no || f.cs)}">Remove</button><div class="say"><b></b><span></span></div></div>`).join('');
   }
   follows.forEach((f, i) => {
     const v = trip(f), [from, bar, to, , sayEl] = box.children[i].children, [head, sub] = tripText(f, v), raw = v.raw || lookups.get('r:' + f.cs) || (f.ok ? getRoute({ callsign: f.cs }) : null);
@@ -955,6 +965,35 @@ function drawFollow() {
     const h = `${raw?.flightNo || f.no || f.cs}: ${head}`; if (sayEl.firstChild.textContent !== h) sayEl.firstChild.textContent = h;
     if (sayEl.lastChild.textContent !== sub) sayEl.lastChild.textContent = sub;
   });
+  drawGlobe();
+}
+/* A globe with the route on it, centred on the middle of the trip and zoomed to fit. Coastlines load the first time it's needed. */
+let land = null, globePick = '';
+function loadWorld() {
+  if (land) return true;
+  if (land === null) {
+    land = false;
+    const el = document.createElement('script'); el.src = 'world.js'; document.head.append(el);
+    el.onload = () => { land = window.WORLD.map(t => { const n = t.split(' ').map(Number), out = []; let x = 0, y = 0; for (let i = 0; i < n.length; i += 2) { x += n[i]; y += n[i + 1]; out.push(toward(x / 5, y / 5)); } return out; }); draw(true); };
+    el.onerror = () => { el.remove(); setTimeout(() => { land = null; }, 30e3); };
+  }
+  return false;
+}
+function drawGlobe() {
+  const el = $('globe'), f = follows.find(x => x.cs === globePick && x.seen) || follows.find(x => x.seen), v = f && trip(f), a = v?.r?.from, b = v?.r?.to;
+  if (!v?.p || !Number.isFinite(a?.lat) || !Number.isFinite(b?.lat) || !loadWorld()) { el.innerHTML = ''; el.dataset.k = ''; return; }
+  const key = [f.cs, v.p.lat.toFixed(1), v.p.lon.toFixed(1)].join(); if (el.dataset.k === key) return; el.dataset.k = key;
+  // Directions from the centre of the Earth. toward(longitude, latitude) gives [towards 90E, towards 0N 0E, up the pole].
+  const A = toward(a.lon, a.lat), B = toward(b.lon, b.lat), P = toward(v.p.lon, v.p.lat), unit = q => { const l = Math.hypot(...q) || 1; return q.map(x => x / l); };
+  const mid = unit(A.map((x, i) => x + B[i])), east = unit([mid[1], -mid[0], 0]), up = [east[1] * mid[2] - east[2] * mid[1], east[2] * mid[0] - east[0] * mid[2], east[0] * mid[1] - east[1] * mid[0]].map(x => x);
+  const north3 = up[2] < 0 ? up.map(x => -x) : up, R = Math.min(Math.max(78 / Math.max(.02, Math.sqrt((1 - dot(A, B)) / 2)), 97), 700);
+  const flat = q => { let x = dot(q, east), y = dot(q, north3); if (dot(q, mid) < 0) { const l = Math.hypot(x, y) || 1; x /= l; y /= l; } return [x * R, -y * R]; };
+  const path = l => 'M' + l.map(q => flat(q).map(n => n.toFixed(1)).join(' ')).join('L');
+  const arc = (p, q) => { const w = Math.acos(Math.max(-1, Math.min(1, dot(p, q)))), n = 40; return w < 1e-4 ? [p, q] : Array.from({ length: n + 1 }, (_, i) => p.map((x, k) => (x * Math.sin(w * (1 - i / n)) + q[k] * Math.sin(w * i / n)) / Math.sin(w))); };
+  const [px, py] = flat(P), ahead = flat(arc(P, B)[1]), turnTo = Math.atan2(ahead[0] - px, py - ahead[1]) * 180 / Math.PI;
+  const end = (q, code) => { const [x, y] = flat(q); return `<circle class="end" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3"/><text x="${x.toFixed(1)}" y="${(y + (y > 78 ? -7 : 14)).toFixed(1)}">${esc(code)}</text>`; };
+  el.innerHTML = `<svg viewBox="-100 -100 200 200" role="img" aria-label="Map of ${esc(label(v.p))} between ${esc(a.city)} and ${esc(b.city)}"><defs><clipPath id="round"><circle r="98"/></clipPath></defs><g clip-path="url(#round)"><circle class="sea" r="98"/><path class="land" d="${land.filter(l => R < 200 || l.some(q => dot(q, mid) > .8)).map(path).join('Z')}Z"/>
+    <path class="gone" d="${path(arc(A, P))}"/><path class="left" d="${path(arc(P, B))}"/></g><circle class="rim" r="98"/>${end(A, a.code)}${end(B, b.code)}<path class="me" transform="translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${turnTo.toFixed(0)})" d="${PLANE}"/></svg>`;
 }
 function followAlerts() {
   if (SET.alerts === 'off' || alertUntil) return;
@@ -1105,7 +1144,7 @@ function drawSettings() {
     <div class="set"><span>Also watch</span><form class="word"><input id="wordInput" type="text" autocomplete="off" placeholder="Flight, airline, aircraft or registration" aria-label="Flight, airline, aircraft or registration to watch"><button type="submit">Add</button></form></div>
     <p class="credit">Alerts work while this page is open.${SET.alerts === 'quiet' ? '' : ' Tap the screen once after opening it so sound can play, and check the phone isn’t on silent.'}</p>`}
     <div class="set"><span>Colours</span>${opts('theme', [['auto', 'Dark at night'], ['day', 'Always light'], ['night', 'Always dark']])}</div>
-    <p class="credit">Flight data: <a href="https://adsb.lol">adsb.lol</a> (ODbL), <a href="https://adsb.fi">adsb.fi</a>, <a href="https://avioadsb.org">AvioADSB</a> (CC BY-NC 4.0), <a href="https://flyitalyadsb.com">FlyItalyADSB</a> (CC BY-SA 4.0) or <a href="https://opensky-network.org">OpenSky</a>. Routes: <a href="https://www.adsbdb.com">adsbdb</a>. Addresses: <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Weather: <a href="https://open-meteo.com">Open-Meteo</a> (CC BY 4.0).${source ? " Planes are coming from " + esc(source.replace(" (key)", "")) + " right now." : ""}</p>`;
+    <p class="credit">Flight data: <a href="https://adsb.lol">adsb.lol</a> (ODbL), <a href="https://adsb.fi">adsb.fi</a>, <a href="https://avioadsb.org">AvioADSB</a> (CC BY-NC 4.0), <a href="https://flyitalyadsb.com">FlyItalyADSB</a> (CC BY-SA 4.0) or <a href="https://opensky-network.org">OpenSky</a>. Routes: <a href="https://www.adsbdb.com">adsbdb</a>. Addresses: <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Coastlines: Natural Earth. Weather: <a href="https://open-meteo.com">Open-Meteo</a> (CC BY 4.0).${source ? " Planes are coming from " + esc(source.replace(" (key)", "")) + " right now." : ""}</p>`;
 }
 
 /* ---------- Status and clock ---------- */
@@ -1337,6 +1376,7 @@ $('app').addEventListener('click', e => {
   }
   else if (hit) { pin = { hex: hit.dataset.hex, until: Date.now() + 300e3 }; shown = pin.hex; $('alert').hidden = true; open('main'); }
   else if (e.target.dataset.range) { SET.range = e.target.dataset.range; store.set('sky.settings', SET); $('rows').innerHTML = ''; $('rows').dataset.h = ''; draw(true); }
+  else if (e.target.closest('[data-trip]') && !e.target.dataset.unfollow) { globePick = e.target.closest('[data-trip]').dataset.trip; drawGlobe(); }
   else if (e.target.closest('[data-goto]')) { boardTab = 'follow'; $('alert').hidden = true; open('board'); }
   else if (e.target.closest('[data-follow]')) { addFollow(e.target.closest('[data-follow]').dataset.follow); boardTab = 'follow'; if (view === 'board') { $('boardRows').innerHTML = ''; draw(true); } else open('board'); }
   else if (e.target.dataset.unfollow) { follows = follows.filter(f => f.cs !== e.target.dataset.unfollow); saveFollows(); $('trips').innerHTML = ''; $('trips').dataset.k = ''; draw(true); }
@@ -1398,7 +1438,7 @@ let version = null;
 async function checkVersion() {
   if (CFG.demo || document.hidden || view !== 'main') return;
   try {
-    const tags = await Promise.all(['./', 'liveries.js'].map(async u => { const r = await fetch(u, { method: 'HEAD', cache: 'no-cache' }); return r.ok ? r.headers.get('ETag') : null; }));
+    const tags = await Promise.all(['./', 'liveries.js', 'world.js'].map(async u => { const r = await fetch(u, { method: 'HEAD', cache: 'no-cache' }); return r.ok ? r.headers.get('ETag') : null; }));
     if (tags.some(t => !t)) return;
     const v = tags.join();
     if (version && v !== version) {
