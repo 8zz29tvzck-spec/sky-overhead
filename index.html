@@ -144,7 +144,16 @@
   .cols li span { color: var(--ink-2); white-space: nowrap; }
   .boardHead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
   .boardHead p { margin-left: auto; font-size: 12px; text-align: right; }
-  .brow { display: flex; align-items: center; gap: 12px; padding: 5px 0; }
+  .brow { display: flex; align-items: center; gap: 12px; padding: 5px 0; width: 100%; border: 0; border-radius: 0; background: none; text-align: left; font-weight: 400; line-height: 1.4; }
+  .bst b { font-weight: 600; }
+  form.word { display: flex; gap: 8px; }
+  form.word input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); }
+  .trip { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto auto; gap: 6px 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .trip .flap { --fs: clamp(20px, calc(var(--k) * .036), 32px); }
+  .trip .bar { height: 3px; border-radius: 2px; background: var(--line); position: relative; }
+  .trip .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--ink); }
+  .trip .say { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
+  .trip .say b { color: var(--ink); font-size: 15px; font-weight: 600; margin-right: .4em; }
   .brow .flap { --fs: clamp(16px, calc(var(--k) * .025), 24px); flex: none; }
   .bst { flex: 1; overflow: hidden; white-space: nowrap; font-size: 13px; }
   .bst b, .bst i { display: block; overflow: hidden; text-overflow: ellipsis; font-style: normal; }
@@ -155,8 +164,7 @@
   #alert button.bad { background: var(--bad); color: #fff; }
   #alert b { display: block; font-size: 16px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .set form.word { display: flex; gap: 8px; flex: 1 1 260px; }
-  .set form.word input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); }
+  .set form.word { flex: 1 1 260px; }
   .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 18px; margin: 0 0 18px; }
   .types > div { font-size: 12px; color: var(--ink-2); min-width: 0; }
   .types svg { display: block; width: 100%; height: 48px; margin-bottom: 4px; }
@@ -677,7 +685,7 @@ function open(v) {
   $('panel').innerHTML = ''; $('panel').scrollTop = 0;
   if (v === 'log') drawLog();
   if (v === 'find') startFind(); else if (was === 'find') stopFind();
-  if (v === 'board') pollWide();
+  if (v === 'board') { pollWide(); pollFollow(); }
   if (v === 'settings') drawSettings();
   if (v === 'ask') drawAsk();
   draw(true);
@@ -782,7 +790,7 @@ function drawLog() {
 const WIDE_NM = 150, NEAR_KM = 70;
 let wide = [], wideAt = 0, wideTry = 0, wideFor = '', boardTab = 'in';
 async function pollWide() {
-  if (!hasLoc() || document.hidden) return;
+  if (!hasLoc() || document.hidden || boardTab === 'follow') return;
   if (CFG.demo) { if (!wide.length) { wide = demoBoard().map(a => sample(a, Date.now(), [])); wideAt = Date.now(); draw(true); } return; }
   const here = CFG.lat.toFixed(1) + CFG.lon.toFixed(1);
   if (Date.now() - wideTry < (here === wideFor ? 60e3 : 3e3)) return;
@@ -805,7 +813,7 @@ function boardRows() {
   for (const w of wide) {
     const raw = getRoute(w); if (raw === undefined) loading = true;
     const p = now(w, t), r = checkRoute(raw, p); if (!r) continue;
-    const base = { hex: p.hex, flight: raw.flightNo || p.callsign, airline: raw.airline || '', type: typeName(p.type) };
+    const base = { cs: p.callsign, flight: raw.flightNo || p.callsign, airline: raw.airline || '', type: typeName(p.type) };
     if (boardTab === 'in' && near(r.to)) {
       const km = distKm(p.lat, p.lon, r.to.lat, r.to.lon), min = landingIn(km, p.kt);
       const off = Math.abs((bearing(p.lat, p.lon, r.to.lat, r.to.lon) - p.hdg + 540) % 360 - 180);
@@ -820,8 +828,10 @@ function boardRows() {
   return { rows: rows.sort((a, b) => a.sort - b.sort).slice(0, 20), loading };
 }
 function drawBoard() {
-  if (!$('boardRows')) $('panel').innerHTML = `<div class="boardHead"><button type="button" data-tab="in">Arrivals</button><button type="button" data-tab="out">Departures</button><p>Times are estimates from where each plane is now.</p></div><div id="boardRows"></div>`;
+  if (!$('boardRows')) $('panel').innerHTML = `<div class="boardHead"><button type="button" data-tab="in">Arrivals</button><button type="button" data-tab="out">Departures</button><button type="button" data-tab="follow">Follow a flight</button><p></p></div><div id="boardRows"></div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === boardTab)));
+  document.querySelector('.boardHead p').textContent = boardTab === 'follow' ? '' : 'Estimated times. Tap a flight to follow it.';
+  if (boardTab === 'follow') return drawFollow();
   const { rows, loading } = boardRows(), el = $('boardRows');
   if (!rows.length) {
     const text = loading || !wideAt && Date.now() - wideTry < 27e3 ? 'Looking for flights…' : Date.now() - wideAt > 300e3 ? 'The board needs live data, which isn’t available right now. It keeps trying.' : `No ${boardTab === 'in' ? 'arrivals' : 'departures'} in the air near here right now.`;
@@ -830,12 +840,86 @@ function drawBoard() {
   }
   if (el.querySelector('p')) el.innerHTML = '';
   while (el.children.length > rows.length) el.lastChild.remove();
-  while (el.children.length < rows.length) el.insertAdjacentHTML('beforeend', '<div class="brow"><span class="flap"></span><span class="flap"></span><span class="flap"></span><span class="bst"><b></b><i></i></span></div>');
+  while (el.children.length < rows.length) el.insertAdjacentHTML('beforeend', '<button type="button" class="brow"><span class="flap"></span><span class="flap"></span><span class="flap"></span><span class="bst"><b></b><i></i></span></button>');
   rows.forEach((r, i) => {
     const [a, b, c, d] = el.children[i].children;
+    el.children[i].dataset.follow = r.cs; el.children[i].setAttribute('aria-label', `Follow ${r.flight}, ${r.city}, ${r.time}, ${r.status}`);
     flap(a, r.time, 5); flap(b, r.flight.slice(0, 6), 6); flap(c, plain(r.city).slice(0, 12), 12);
     d.firstChild.textContent = r.status; d.firstChild.className = r.soon ? 'soon' : ''; d.lastChild.textContent = [r.airline, r.type].filter(Boolean).join(', ');
   });
+}
+/* Follow: one flight anywhere in the world, by flight number. Kept on this device. */
+const IATA = Object.fromEntries('QF:QFA VA:VOZ JQ:JST NZ:ANZ ZL:RXA EK:UAE SQ:SIA CX:CPA QR:QTR EY:ETD JL:JAL NH:ANA KE:KAL OZ:AAR BA:BAW LH:DLH AF:AFR KL:KLM UA:UAL AA:AAL DL:DAL AC:ACA HA:HAL FJ:FJI GA:GIA MH:MAS TG:THA VN:HVN PR:PAL TR:TGW D7:XAX CZ:CSN MU:CES CA:CCA AI:AIC TK:THY LA:LAN VS:VIR CI:CAL BR:EVA 3K:JSA GK:JJP SB:ACI PX:ANG 5J:CEB VJ:VJC HX:CRK UL:ALK MF:CXA HU:CHH'.split(' ').map(x => x.split(':')));
+let follows = store.get('sky.follow', []), followTry = 0, followBusy = false;
+const saveFollows = () => store.set('sky.follow', follows);
+async function addFollow(text) {
+  const t = text.toUpperCase().replace(/[^A-Z0-9]/g, ''), m = /^([A-Z][A-Z0-9]|[0-9][A-Z])0*(\d{1,4}[A-Z]?)$/.exec(t);
+  let cs = /^[A-Z]{3}\d/.test(t) ? t : m && IATA[m[1]] ? IATA[m[1]] + m[2] : '';
+  if (!cs && m) try { cs = (await (await fetch('https://api.adsbdb.com/v0/callsign/' + t)).json())?.response?.flightroute?.callsign_icao || ''; } catch {}
+  if (!cs) return 'That doesn’t look like a flight number. Try one like QF1 or EK414.';
+  follows = [{ cs, no: m ? t : '' }, ...follows.filter(f => f.cs !== cs)].slice(0, 4); saveFollows();
+  followTry = 0; pollFollow(); return '';
+}
+async function pollFollow() {
+  const watching = view === 'board' && boardTab === 'follow';
+  if (!follows.length || document.hidden || followBusy || !(watching || SET.alerts !== 'off') || Date.now() - followTry < (watching ? 60e3 : 300e3)) return;
+  followTry = Date.now(); followBusy = true;
+  await Promise.all(follows.map(async f => {
+    try {
+      const j = await askFeed(`${relay}/?callsign=${f.cs}`, 20e3), a = j.ac.find(a => a.lat != null && (a.flight || '').trim() === f.cs);
+      f.ok = Date.now(); f.air = !!a && a.alt_baro !== 'ground';
+      if (f.air) f.seen = { ...sample(a, Date.now() - ((j.age || 0) + (a.seen_pos || 0)) * 1000, []), trail: undefined };
+      else if (f.seen && Date.now() - f.seen.t > 20 * 3600e3) f.seen = null;
+      f.failed = false;
+    } catch (e) { f.failed = true; }
+  }));
+  followBusy = false; saveFollows(); draw(true); followAlerts();
+}
+/* Where a followed flight is, and when it should land. */
+function trip(f) {
+  const t = Date.now(); if (!f.seen) return {};
+  const raw = getRoute(f.seen), p = now(f.seen, f.air ? t : f.seen.t), r = checkRoute(raw, p), out = { raw, p, r };
+  if (r?.to && Number.isFinite(r.to.lat)) { out.left = distKm(p.lat, p.lon, r.to.lat, r.to.lon); out.eta = (f.air ? t : f.seen.t) + landingIn(out.left * (out.left > 500 ? 1.03 : 1), p.kt) * 60e3; }
+  return out;
+}
+const spell = min => min < 60 ? `${Math.max(1, Math.round(min))} min` : `${Math.floor(Math.round(min) / 60)} h ${Math.round(min) % 60} min`;
+const clock12 = t => new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: CFG.tz }).replace(/\s/g, '').toLowerCase();
+function tripText(f, { raw, p, r, eta, left }) {
+  if (!f.ok && !f.seen) return [f.failed ? 'Can’t check right now' : 'Looking for it…', f.failed ? 'Trying again in a minute.' : ''];
+  if (!p) return ['Not in the air right now', 'It shows here after take-off. Some flights drop out of range over oceans.'];
+  const what = [raw?.airline, typeName(p.type), p.reg].filter(Boolean).join(', '), t = Date.now(), min = (eta - t) / 60e3;
+  if (f.air) return [eta ? (min < 4 ? 'Landing now' : `Lands in ${r.to.city} in about ${spell(min)}, ${clock12(eta)} Sydney time`) : 'In the air', `${fmt(Math.round(p.altFt * U().altK / 100) * 100)} ${U().alt.toLowerCase()}, ${fmt(Math.round(p.kt * U().spdK))} ${U().spd.toLowerCase()}, ${left ? dist(left) + ' to go' : dist(p.km) + ' from you'}. ${what}`];
+  if (left < 60) return [`Landed around ${clock12(eta)}`, what];
+  if (eta) return [min > 0 ? `Should land around ${clock12(eta)} Sydney time` : `Should have landed around ${clock12(eta)}`, `Out of range since ${clock12(f.seen.t)}. ${what}`];
+  return [`Last seen at ${clock12(f.seen.t)}`, what];
+}
+function drawFollow() {
+  const el = $('boardRows');
+  if (!$('followInput')) el.innerHTML = `<form class="word" data-form="follow"><input id="followInput" type="text" autocomplete="off" autocapitalize="characters" placeholder="Flight number, like QF1" aria-label="Flight number"><button type="submit">Follow</button></form><p id="followMsg" role="status"></p><div id="trips"></div>`;
+  const box = $('trips');
+  if (!follows.length) { if (!box.textContent) box.innerHTML = '<p style="padding-top:12px">See where any flight in the world is and when it should land. Good for picking someone up.</p>'; return; }
+  if (box.dataset.k !== follows.map(f => f.cs).join()) {
+    box.dataset.k = follows.map(f => f.cs).join();
+    box.innerHTML = follows.map(f => `<div class="trip"><span class="flap"></span><span class="bar"><i></i></span><span class="flap"></span><button type="button" data-unfollow="${esc(f.cs)}" aria-label="Stop following ${esc(f.no || f.cs)}">Remove</button><div class="say"><b></b><span></span></div></div>`).join('');
+  }
+  follows.forEach((f, i) => {
+    const v = trip(f), [from, bar, to, , sayEl] = box.children[i].children, [head, sub] = tripText(f, v), raw = v.raw || lookups.get('r:' + f.cs) || (f.ok ? getRoute({ callsign: f.cs }) : null);
+    const route = v.p ? v.r : raw;
+    flap(from, route?.from?.code || '---', 3); flap(to, route?.to?.code || '---', 3);
+    bar.firstChild.style.width = (v.r?.done ?? 0) * 100 + '%';
+    const h = `${raw?.flightNo || f.no || f.cs}: ${head}`; if (sayEl.firstChild.textContent !== h) sayEl.firstChild.textContent = h;
+    if (sayEl.lastChild.textContent !== sub) sayEl.lastChild.textContent = sub;
+  });
+}
+function followAlerts() {
+  if (SET.alerts === 'off' || alertUntil) return;
+  for (const f of follows) {
+    const v = trip(f), min = (v.eta - Date.now()) / 60e3;
+    if (!f.air || !(min < 32) || f.told && Date.now() - f.told < 6 * 3600e3) continue;
+    f.told = Date.now(); saveFollows();
+    const no = v.raw?.flightNo || f.no || f.cs;
+    return banner(`${no} lands in about ${spell(min)}`, [v.r?.from && `From ${v.r.from.city}`, v.r?.to && `into ${v.r.to.city} at ${clock12(v.eta)}`].filter(Boolean).join(' '), 'data-goto="follow"');
+  }
 }
 const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');   // flap tiles have no accents
 function demoBoard() {
@@ -902,10 +986,13 @@ function alertText(p, c, coming) {
 }
 function showAlert(p, c, coming) {
   const a = alertText(p, c, coming);
-  $('alert').innerHTML = `<button type="button" data-hex="${esc(p.hex)}"${WATCH.emergency[1](p) ? ' class="bad"' : ''}><b>${esc(a.what)}${a.flight ? ' ' + esc(a.flight) : ''}</b>${esc([a.from && a.to && `${a.from} to ${a.to}`, a.where].filter(Boolean).join('. '))}</button>`;
+  banner(`${a.what}${a.flight ? ' ' + a.flight : ''}`, [a.from && a.to && `${a.from} to ${a.to}`, a.where].filter(Boolean).join('. '), `data-hex="${esc(p.hex)}"${WATCH.emergency[1](p) ? ' class="bad"' : ''}`, `${a.what}. ${a.from && a.to ? `${a.from} to ${a.to}. ` : ''}${a.where}.`);
+}
+function banner(title, text, attrs, spoken = `${title}. ${text}.`) {
+  $('alert').innerHTML = `<button type="button" ${attrs}><b>${esc(title)}</b>${esc(text)}</button>`;
   $('alert').hidden = false; alertUntil = Date.now() + 20e3;
   if (SET.alerts === 'chime' || SET.alerts === 'speak') chime();
-  if (SET.alerts === 'speak') setTimeout(() => say(`${a.what}. ${a.from && a.to ? `${a.from} to ${a.to}. ` : ''}${a.where}.`), 900);
+  if (SET.alerts === 'speak') setTimeout(() => say(spoken), 900);
 }
 /* Phones only allow sound after a tap, so the first tap on the page prepares it. */
 function wakeSound() {
@@ -1143,7 +1230,10 @@ $('app').addEventListener('click', e => {
   const hit = e.target.closest('[data-hex]'), set = e.target.closest('[data-set]');
   if (e.target.closest('#mini')) open('radar');
   else if (hit) { pin = { hex: hit.dataset.hex, until: Date.now() + 300e3 }; shown = pin.hex; $('alert').hidden = true; open('main'); }
-  else if (e.target.closest('[data-tab]')) { boardTab = e.target.closest('[data-tab]').dataset.tab; $('boardRows').innerHTML = ''; draw(true); }
+  else if (e.target.closest('[data-goto]')) { boardTab = 'follow'; $('alert').hidden = true; open('board'); }
+  else if (e.target.closest('[data-follow]')) { addFollow(e.target.closest('[data-follow]').dataset.follow); boardTab = 'follow'; $('boardRows').innerHTML = ''; draw(true); }
+  else if (e.target.dataset.unfollow) { follows = follows.filter(f => f.cs !== e.target.dataset.unfollow); saveFollows(); $('trips').innerHTML = ''; $('trips').dataset.k = ''; draw(true); }
+  else if (e.target.closest('[data-tab]')) { boardTab = e.target.closest('[data-tab]').dataset.tab; $('boardRows').innerHTML = ''; pollFollow(); draw(true); }
   else if (set) { SET[set.dataset.set] = set.dataset.v; store.set('sky.settings', SET); updateClock(); drawSettings(); if (set.dataset.set === 'alerts') { wakeSound(); if (SET.alerts === 'chime' || SET.alerts === 'speak') chime(); if (SET.alerts === 'speak') setTimeout(() => say('Alerts are on.'), 900); } }
   else if (e.target.dataset.watch) { const k = e.target.dataset.watch; SET.watch = SET.watch.includes(k) ? SET.watch.filter(x => x !== k) : [...SET.watch, k]; store.set('sky.settings', SET); drawSettings(); }
   else if (e.target.dataset.word) { SET.words = SET.words.filter((_, i) => i !== +e.target.dataset.word); store.set('sky.settings', SET); drawSettings(); }
@@ -1154,6 +1244,12 @@ $('app').addEventListener('click', e => {
 /* Address entry: look up with OpenStreetMap's Nominatim (one search per submit). */
 $('app').addEventListener('submit', async e => {
   e.preventDefault();
+  if (e.target.dataset.form === 'follow') {
+    const v = $('followInput').value; if (!v.trim()) return;
+    $('followMsg').textContent = 'Checking…'; const problem = await addFollow(v);
+    if ($('followMsg')) { $('followMsg').textContent = problem; if (!problem) { $('followInput').value = ''; $('followInput').blur(); } }
+    return draw(true);
+  }
   if (e.target.classList.contains('word')) {
     const w = $('wordInput').value.trim().slice(0, 30);
     if (w && SET.words.length < 20 && !SET.words.some(x => x.toLowerCase() === w.toLowerCase())) { SET.words = [...SET.words, w]; store.set('sky.settings', SET); }
@@ -1187,7 +1283,7 @@ if (!fixedPlace) {
   let back = null; try { back = JSON.parse(sessionStorage.getItem('sky.back')); sessionStorage.removeItem('sky.back'); } catch {}
   if (back?.gps) startGps(); else if (Number.isFinite(back?.lat)) useHome(back); else open('ask');
 }
-poll(); setInterval(() => { poll(); if (view === 'board') pollWide(); pollWeather(); draw(); checkAlerts(); }, 1000);
+poll(); setInterval(() => { poll(); if (view === 'board') pollWide(); pollFollow(); pollWeather(); draw(); checkAlerts(); }, 1000);
 keepAwake();
 
 /* A wall frame stays open for weeks, so load new versions of this page by itself. */
