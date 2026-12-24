@@ -62,16 +62,25 @@ export default {
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
       return new Response('Bad location', { status: 400, headers: cors });
     }
-    const la = lat.toFixed(4), lo = lon.toFixed(4);
+    const la = lat.toFixed(2), lo = lon.toFixed(2);   // about 1 km: nearby viewers share answers
 
-    // Share one upstream call between viewers for 30 seconds (keeps OpenSky under its 4,000 requests a day).
+    // Share one upstream call between viewers for 30 seconds. Keep the last answer for 5 minutes in case every feed fails.
     const cache = caches.default;
-    const key = new Request(`https://cache.local/${la}/${lo}/${nm}`);
+    const key = new Request(`https://cache.local/v2/${la}/${lo}/${nm}`);
+    const send = (saved, extra = {}) => new Response(
+      JSON.stringify({ ...saved, ...extra, age: Math.round((Date.now() - saved.at) / 1000) }),
+      { headers: { ...cors, 'Content-Type': 'application/json', 'X-Feed': String(saved.feed) } });
     const hit = await cache.match(key);
-    if (hit) return new Response(hit.body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Feed': hit.headers.get('X-Feed') || '' } });
+    const saved = hit ? await hit.json() : null;
+    if (saved && Date.now() - saved.at < 30e3) return send(saved);
+
+    // A feed that just refused is left alone for a while, so it doesn't slow every answer or use up its allowance.
+    const restKey = i => new Request('https://cache.local/v2/rest/' + i);
+    const rest = (i, seconds) => ctx.waitUntil(cache.put(restKey(i), new Response('1', { headers: { 'Cache-Control': 'max-age=' + seconds } })));
 
     const problems = [];
     for (let i = 0; i < FEEDS.length; i++) {
+      if (await cache.match(restKey(i))) { problems.push(`feed ${i}: resting`); continue; }
       try {
         let ac;
         if (FEEDS[i] === 'opensky') {
@@ -80,19 +89,20 @@ export default {
           const tok = await openskyToken(env);
           if (tok) headers.Authorization = 'Bearer ' + tok;
           const r = await fetch(`https://opensky-network.org/api/states/all?lamin=${bbox.la0}&lomin=${bbox.lo0}&lamax=${bbox.la1}&lomax=${bbox.lo1}`, { headers });
-          if (!r.ok) { problems.push(`opensky: HTTP ${r.status}`); continue; }
+          if (!r.ok) { problems.push(`opensky: HTTP ${r.status}`); rest(i, 600); continue; }
           ac = fromOpenSky((await r.json()).states);
         } else {
           const r = await fetch(FEEDS[i](la, lo, nm), { headers: { 'User-Agent': 'sky-overhead display (personal)' } });
-          if (!r.ok) { problems.push(`feed ${i}: HTTP ${r.status}`); continue; }
+          if (!r.ok) { problems.push(`feed ${i}: HTTP ${r.status}`); rest(i, r.status === 403 ? 3600 : 120); continue; }
           const j = await r.json();
           ac = j.ac || j.aircraft || [];
         }
-        const body = JSON.stringify({ ac, feed: i, problems });
-        ctx.waitUntil(cache.put(key, new Response(body, { headers: { 'Cache-Control': 'max-age=30', 'X-Feed': String(i) } })));
-        return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Feed': String(i) } });
-      } catch (e) { problems.push(`feed ${i}: ${e.message}`); }
+        const fresh = { ac, feed: i, problems, at: Date.now() };
+        ctx.waitUntil(cache.put(key, new Response(JSON.stringify(fresh), { headers: { 'Cache-Control': 'max-age=300' } })));
+        return send(fresh);
+      } catch (e) { problems.push(`feed ${i}: ${e.message}`); rest(i, 600); }
     }
+    if (saved) return send(saved, { problems });
     return new Response(JSON.stringify({ error: 'All flight feeds are unavailable', problems }), { status: 502, headers: { ...cors, 'Content-Type': 'application/json' } });
   },
 };
