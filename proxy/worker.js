@@ -30,6 +30,8 @@ const SOURCES = [
     load: async (e, la, lo, nm) => list(await json(await get(`https://opendata.adsb.fi/api/v3/lat/${la}/lon/${lo}/dist/${nm}`))) },
   { name: 'adsb.lol', needs: [], daily: 500,
     load: async (e, la, lo, nm) => list(await json(await get(`https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`))) },
+  { name: 'AvioADSB', needs: [], daily: 100,
+    load: async (e, la, lo, nm) => list(await json(await get(`https://avioadsb.org/v1/point/${la}/${lo}/${nm}`))) },
   { name: 'OpenSky', needs: ['OPENSKY_CLIENT_ID', 'OPENSKY_CLIENT_SECRET'], daily: 3800, load: openSky },
 ];
 

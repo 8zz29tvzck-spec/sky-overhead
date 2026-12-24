@@ -13,7 +13,7 @@ The page asks where you are each time it is opened: your phone's location, your 
 
 Other options: `radius` (nautical miles, default 15), `demo=1` (sample planes), `theme=day|night` (default switches by Sydney time).
 
-Positions come through the relay from the first of these that answers: [adsb.lol](https://adsb.lol) with a key, [FlyItalyADSB](https://flyitalyadsb.com) with a key, [adsb.fi](https://adsb.fi), adsb.lol without a key, then [OpenSky](https://opensky-network.org). The page paces itself to the allowance of the source in use and works out where each plane has got to between updates. Routes and aircraft owners come from [adsbdb](https://www.adsbdb.com). Routes are crowd-sourced, so an airport that doesn't fit what the plane is doing is left blank.
+Positions come through the relay from the first of these that answers: [adsb.lol](https://adsb.lol) with a key, [FlyItalyADSB](https://flyitalyadsb.com) with a key, [adsb.fi](https://adsb.fi), adsb.lol without a key, [AvioADSB](https://avioadsb.org), then [OpenSky](https://opensky-network.org). If the relay fails or is slow, the page asks AvioADSB directly, up to 95 times a day. The page paces itself to the allowance of the source in use and works out where each plane has got to between updates. Routes and aircraft owners come from [adsbdb](https://www.adsbdb.com). Routes are crowd-sourced, so an airport that doesn't fit what the plane is doing is left blank.
 
 ## Live data relay
 
