@@ -11,7 +11,7 @@ A live plane-spotting display for a phone Home Screen or an 800×480 wall frame.
 - **Alerts** (in Settings, off to begin with): a banner, chime or spoken message when a plane you chose is coming. Works while the page is open. Sounds stay off from 10pm to 7am unless you change that.
 - **Collection** (in Log): every aircraft type and airline seen from here, kept only on the device.
 - **Weather:** the temperature by the clock, and a note when a plane is probably behind cloud, from Open-Meteo.
-- **Log:** what just passed and when, plus daily counts, for planes that came within 10 km while the page was open. It is kept only on the device.
+- **Log:** (with a chart of new planes each hour) what just passed and when, plus daily counts, for planes that came within 10 km while the page was open. It is kept only on the device.
 - **Settings:** location, units, airline flights only, and light or dark.
 
 The page asks where you are each time it is opened: your phone's location, your last address, or a new one. For a wall frame, put a fixed place in the link and it won't ask:

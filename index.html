@@ -185,6 +185,12 @@
   .info dl div { display: grid; grid-template-columns: 7.6em minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
   .info dt { color: var(--ink-2); } .info dd { margin: 0; font-variant-numeric: tabular-nums; }
   #app[data-view=main] #pic:not(:has(#notice)), #flight { cursor: pointer; }
+  #hours { display: flex; height: 72px; border-bottom: 1px solid var(--line); }
+  #hours button { flex: 1; display: flex; align-items: flex-end; justify-content: center; height: 100%; padding: 0 1px; border: 0; border-radius: 0; background: none; }
+  #hours i { display: block; width: 100%; max-width: 22px; background: var(--ink); border-radius: 4px 4px 0 0; }
+  #hours:has(.on) button:not(.on) i { opacity: .4; }
+  .hx { display: grid; grid-template-columns: repeat(4, 1fr); font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+  #panel #hourSay { margin: 6px 0 18px; font-size: 13px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .set form.word { flex: 1 1 260px; }
   .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 18px; margin: 0 0 18px; }
@@ -813,7 +819,7 @@ const LOG = {
       // Only call something a first once there's enough history for that to mean anything.
       if (!e && all.length >= 40 && TYPE_LIST[p.type] && !all.some(x => x.t === p.type)) this.fresh.set(p.hex, `First ${typeName(p.type)} here`);
       else if (e?.n >= 2) this.fresh.set(p.hex, `Seen on ${e.n + 1} days`);
-      list.push(p.hex);
+      list.push(p.hex); ((d.hours ||= {})[day] ||= Array(24).fill(0))[hourHere()]++;
       e = d.planes[p.hex] = { n: 0, ...e }; e.n++; d.since ||= day;
       this.dirty = true;
     }
@@ -831,7 +837,7 @@ const LOG = {
     if (!this.dirty) return;
     this.dirty = false;
     const d = this.data, days = Object.keys(d.days).sort();
-    while (days.length > 30) delete d.days[days.shift()];
+    while (days.length > 30) { const old = days.shift(); delete d.days[old]; delete d.hours?.[old]; }
     const old = Object.entries(d.planes);
     if (old.length > 3000) old.sort((a, b) => a[1].last < b[1].last ? -1 : 1).slice(0, old.length - 3000).forEach(([k]) => delete d.planes[k]);
     store.set('sky.log', d);
@@ -861,6 +867,16 @@ function drawCollection() {
     ${still.length ? `<h2>Still to spot</h2><p>${still.map(esc).join(', ')}</p>` : ''}`;
 }
 
+/* When planes first showed up today, hour by hour. Tap a bar for its count. */
+const hourName = h => `${h % 12 || 12}${h % 24 < 12 ? 'am' : 'pm'}`;
+const hourText = (n, h) => `${hourName(h)} to ${hourName(h + 1)}: ${n} ${n === 1 ? 'plane' : 'planes'}`;
+function hourChart() {
+  const c = LOG.data.hours?.[dayKey()]; if (!c || c.filter(Boolean).length < 2) return '';
+  const top = Math.max(...c), best = c.indexOf(top);
+  return `<h2>New planes each hour today</h2><div id="hours" role="group" aria-label="New planes each hour today">${c.map((n, h) => `<button type="button" data-hour="${h}" aria-label="${hourText(n, h)}"><i style="height:${n ? Math.max(4, n / top * 100) : 0}%"></i></button>`).join('')}</div>
+    <div class="hx">${[0, 6, 12, 18].map(h => `<span>${h === 12 ? 'noon' : hourName(h)}</span>`).join('')}</div><p id="hourSay" role="status">Busiest so far, ${hourText(top, best)}</p>`;
+}
+
 function drawLog() {
   if (logTab === 'all' && Object.keys(LOG.data.planes).length) return drawCollection();
   const d = LOG.data, today = LOG.today().map(h => d.planes[h]).filter(Boolean), all = Object.values(d.planes);
@@ -875,7 +891,7 @@ function drawLog() {
   const passes = d.passes.filter(x => dayKey(new Date(x.near)) === dayKey()).sort((a, b) => b.near - a.near).slice(0, 8);
   $('panel').innerHTML = logTabs() + `<div class="big">${nums.map(([t], i) => `<div><span class="flap" id="n${i}"></span><span>${esc(t)}</span></div>`).join('')}</div>
     ${passes.length ? `<h2>Just passed</h2><div id="passes">${passes.map(x => `<div class="row"><b>${esc(x.name)}</b><span>${esc(x.what || 'Unknown aircraft')}</span><span>${clock(x.near)}, ${dist(x.km)} away at ${fmt(Math.round(x.ft * U().altK / 100) * 100)} ${U().alt.toLowerCase()}</span></div>`).join('')}</div>` : ''}
-    <div class="cols">${ul('Airlines today', top(today, x => x.a, 6))}${ul('Aircraft today', top(today, x => typeName(x.t), 6))}
+    ${hourChart()}<div class="cols">${ul('Airlines today', top(today, x => x.a, 6))}${ul('Aircraft today', top(today, x => typeName(x.t), 6))}
     ${ul('Regular visitors', all.filter(x => x.n > 1).sort((a, b) => b.n - a.n).slice(0, 6).map(x => [[x.r, x.a || typeName(x.t)].filter(Boolean).join(', '), x.n + ' days']))}</div>`;
   nums.forEach(([, n], i) => flap($('n' + i), String(n)));
 }
@@ -897,8 +913,14 @@ async function pollWide() {
   } catch (e) { console.warn(e); }
   draw(true);
 }
-/* Minutes to landing: present speed until the last 60 km, then a typical approach. */
-function landingIn(km, kt) { const v = Math.max(kt * 1.852, 260); return km > 60 ? (km - 60) / v * 60 + 11 : km / Math.min(v, 420) * 60 * 1.15 + 1; }
+/* Minutes to landing: present speed until the last 60 km, then a typical approach. A plane heading away from the airport
+   close by still has to come round for its final approach, and one that is high still has to come down. Checked against real Sydney landings. */
+function landingIn(km, p, to) {
+  const v = Math.max(p.kt * 1.852, 260); if (km > 60) return (km * (km > 500 ? 1.03 : 1) - 60) / v * 60 + 11;
+  let min = km / Math.min(v, 420) * 60 * 1.15 + 1;
+  if (km < 45 && p.altFt > 1500 && Math.abs(turn(bearing(p.lat, p.lon, to.lat, to.lon), p.hdg)) > 75) min = Math.max(min, (Math.max(0, 26 - km) + 30) / Math.min(v, 480) * 60 + 3);
+  return km < 25 ? Math.max(min, p.altFt / 640) : min;
+}
 const clockAt = t => new Date(t).toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: CFG.tz });
 function boardRows() {
   const t = Date.now(), near = a => a && Number.isFinite(a.lat) && distKm(CFG.lat, CFG.lon, a.lat, a.lon) < NEAR_KM, rows = [];
@@ -909,7 +931,7 @@ function boardRows() {
     const p = now(w, t), r = checkRoute(raw, p); if (!r) continue;
     const base = { cs: p.callsign, flight: raw.flightNo || p.callsign, airline: raw.airline || '', type: typeName(p.type) };
     if (boardTab === 'in' && near(r.to)) {
-      const km = distKm(p.lat, p.lon, r.to.lat, r.to.lon), min = landingIn(km, p.kt);
+      const km = distKm(p.lat, p.lon, r.to.lat, r.to.lon), min = landingIn(km, p, r.to);
       const off = Math.abs((bearing(p.lat, p.lon, r.to.lat, r.to.lon) - p.hdg + 540) % 360 - 180);
       if (km > 120 && off > 100) continue;   // heading away
       rows.push({ ...base, sort: min, time: clockAt(t + min * 60e3), city: r.from?.city || 'Not known', status: min < 5 ? 'Landing' : min < 14 ? 'On approach' : fmt(km * U().dstK) + ' ' + U().dst.toLowerCase() + ' away', soon: min < 5 });
@@ -973,7 +995,7 @@ async function pollFollow() {
 function trip(f) {
   const t = Date.now(); if (!f.seen) return {};
   const raw = getRoute(f.seen), p = now(f.seen, f.air ? t : f.seen.t), r = checkRoute(raw, p), out = { raw, p, r };
-  if (r?.to && Number.isFinite(r.to.lat)) { out.left = distKm(p.lat, p.lon, r.to.lat, r.to.lon); out.eta = (f.air ? t : f.seen.t) + landingIn(out.left * (out.left > 500 ? 1.03 : 1), p.kt) * 60e3; }
+  if (r?.to && Number.isFinite(r.to.lat)) { out.left = distKm(p.lat, p.lon, r.to.lat, r.to.lon); out.eta = (f.air ? t : f.seen.t) + landingIn(out.left, p, r.to) * 60e3; }
   return out;
 }
 const spell = min => min < 60 ? `${Math.max(1, Math.round(min))} min` : `${Math.floor(Math.round(min) / 60)} h ${Math.round(min) % 60} min`;
@@ -1349,7 +1371,8 @@ async function startCam() {
     if (view !== 'find') return s.getTracks().forEach(t => t.stop());
     camStream = s; $('cam').srcObject = s; $('cam').hidden = false; $('cam').play?.().catch(() => {});
     $('find').classList.add('cam');
-  } catch (e) { console.warn('camera', e.name); }
+    $('camBtn').textContent = 'Camera';
+  } catch (e) { console.warn('camera', e.name); $('camBtn').textContent = e.name === 'NotAllowedError' ? 'Camera is blocked' : 'No camera'; }
   $('camBtn').setAttribute('aria-pressed', String(!!camStream));
 }
 function stopCam() {
@@ -1442,6 +1465,7 @@ $('app').addEventListener('click', e => {
   else if (set) { SET[set.dataset.set] = set.dataset.v; store.set('sky.settings', SET); updateClock(); drawSettings(); if (set.dataset.set === 'alerts') { wakeSound(); if (SET.alerts === 'chime' || SET.alerts === 'speak') chime(); if (SET.alerts === 'speak') setTimeout(() => say('Alerts are on.'), 900); } }
   else if (e.target.dataset.watch) { const k = e.target.dataset.watch; SET.watch = SET.watch.includes(k) ? SET.watch.filter(x => x !== k) : [...SET.watch, k]; store.set('sky.settings', SET); drawSettings(); }
   else if (e.target.dataset.word) { SET.words = SET.words.filter((_, i) => i !== +e.target.dataset.word); store.set('sky.settings', SET); drawSettings(); }
+  else if (e.target.closest('[data-hour]')) { const b = e.target.closest('[data-hour]'); document.querySelectorAll('#hours button').forEach(x => x.classList.toggle('on', x === b)); $('hourSay').textContent = b.getAttribute('aria-label'); }
   else if (e.target.closest('[data-log]')) { logTab = e.target.closest('[data-log]').dataset.log; drawLog(); }
   else if (e.target.id === 'useGps') { CFG.place = ''; setPlaceName(''); CFG.lat = CFG.lon = NaN; tracks.clear(); lastOk = 0; locating = true; open('main'); startGps(); }
   else if (e.target.id === 'useHome') { useHome(store.get(HOME_KEY, null)); open('main'); }
