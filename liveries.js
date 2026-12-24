@@ -11,7 +11,7 @@
 
   /* ---------- Simplified logos, drawn in a 100 x 100 box ---------- */
   const LOGOS = {
-    kangaroo: () => `<path transform="rotate(-28 52 56)" fill="#fff" d="M8 32 C12 26 18 22 24 22 L30 8 L33 21 C46 24 60 32 70 46 C74 52 77 56 79 58 C88 70 94 80 99 92 C90 84 84 78 79 73 C80 78 80 82 82 86 L93 92 L90 95 L70 90 C66 84 60 78 54 72 C48 68 42 62 36 54 L27 59 L25 56 L32 48 C28 42 24 38 20 36 C16 35 11 34 8 32 Z"/>`,
+    kangaroo: () => `<path fill="#fff" d="M6 22 C8 18 11 15 15 14 L20 2 L23 13 C26 14 28 15 30 16 C44 20 58 30 68 44 C72 50 74 52 76 54 C86 64 93 74 99 84 C90 78 82 70 74 64 C78 74 86 86 93 94 L84 98 C76 90 68 84 60 78 C52 72 46 64 42 56 C38 48 34 42 30 38 L21 46 L18 43 L26 34 C22 30 18 28 15 27 C11 26 8 25 6 22 Z"/>`,
     sqbird: () => `<path fill="#f0ab00" d="M6 74 C28 50 52 36 80 30 C90 28 96 30 99 32 C82 34 66 42 52 54 C66 48 80 48 91 52 C72 54 56 62 44 74 C52 72 60 72 67 74 C50 78 36 85 24 95 Z"/>`,
     oryx: () => `<path fill="#fff" d="M32 56 C32 50 38 46 48 46 L74 46 C82 46 87 51 87 58 L85 84 L81 84 L80 66 L73 66 L71 84 L67 84 L66 67 L45 67 L43 84 L39 84 L38 66 L35 84 L31 84 L32 64 Z"/><path fill="#fff" d="M33 57 L22 38 L13 41 L11 36 L21 28 L29 29 L41 48 Z"/><path d="M24 29 L66 6 M27 30 L70 11" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path fill="#fff" d="M86 50 L94 60 L90 62 Z"/>`,
     brushwing: () => `<path fill="#fff" d="M4 76 C30 55 58 44 97 42 C72 50 48 60 30 77 C44 71 60 69 75 71 C52 75 34 83 20 95 Z"/>`,
@@ -122,6 +122,10 @@
     b737: { L: 820, D: 86, eng: 2, ed: .48, nose: 'b737', tip: 'up', flat: true, fin: 2.1, wp: .39, doors: [.47, .51, .86], narrow: true },
     b38m: { L: 820, D: 86, eng: 2, ed: .52, nose: 'b737', tip: 'split', flat: true, chevron: true, fin: 2.1, wp: .39, doors: [.47, .51, .86], narrow: true },
     b717: { L: 760, D: 84, eng: 'rear', ed: .46, nose: 'pointed', tip: 'none', ttail: true, fin: 1.9, wp: .42, doors: [.86], narrow: true },
+    biz: { L: 680, D: 76, eng: 'rear', ed: .4, nose: 'pointed', tip: 'up', ttail: true, fin: 2.0, wp: .42, doors: [], narrow: true, small: true },
+    dh8: { L: 820, D: 78, eng: 'prop', wing: 'high', nose: 'pointed', tip: 'none', ttail: true, fin: 2.5, wp: .4, doors: [.84], narrow: true },
+    atr: { L: 780, D: 80, eng: 'prop', wing: 'high', nose: 'airbus', tip: 'none', ttail: true, fin: 2.3, wp: .4, doors: [.84], narrow: true },
+    saab: { L: 700, D: 80, eng: 'prop', wing: 'low', nose: 'pointed', tip: 'none', fin: 2.3, wp: .36, doors: [.8], narrow: true },
     e190: { L: 760, D: 86, eng: 2, ed: .5, nose: 'pointed', tip: 'up', fin: 2.0, wp: .4, doors: [.86], narrow: true },
   };
   const TYPE = {
@@ -135,6 +139,12 @@
     BCS1: 'a220', BCS3: 'a220',
     B735: 'b737', B736: 'b737', B737: 'b737', B738: 'b737', B739: 'b737', B37M: 'b38m', B38M: 'b38m', B39M: 'b38m', B3XM: 'b38m',
     B712: 'b717', MD82: 'b717', MD83: 'b717', MD88: 'b717', F100: 'b717', F70: 'b717',
+    DH8A: 'dh8', DH8B: 'dh8', DH8C: 'dh8', DH8D: 'dh8', AT43: 'atr', AT45: 'atr', AT46: 'atr', AT72: 'atr', AT75: 'atr', AT76: 'atr',
+    SF34: 'saab', SB20: 'saab', JS41: 'saab', JS32: 'saab', E120: 'saab', SW4: 'saab', B190: 'saab', C130: 'atr', C30J: 'atr', C27J: 'atr',
+    C25A: 'biz', C25B: 'biz', C25C: 'biz', C525: 'biz', C550: 'biz', C560: 'biz', C56X: 'biz', C650: 'biz', C680: 'biz', C68A: 'biz', C700: 'biz', C750: 'biz',
+    CL30: 'biz', CL35: 'biz', CL60: 'biz', GLEX: 'biz', GL5T: 'biz', GL7T: 'biz', GLF4: 'biz', GLF5: 'biz', GLF6: 'biz', G280: 'biz', GA6C: 'biz', GA7C: 'biz', GA8C: 'biz',
+    E50P: 'biz', E55P: 'biz', E545: 'biz', E550: 'biz', PC24: 'biz', LJ35: 'biz', LJ45: 'biz', LJ60: 'biz', LJ75: 'biz', F2TH: 'biz', F900: 'biz', FA7X: 'biz', FA8X: 'biz', FA50: 'biz', H25B: 'biz', HDJT: 'biz', BE40: 'biz', PRM1: 'biz',
+    E135: 'biz', E145: 'biz', CRJ2: 'biz', CRJ7: 'biz', CRJ9: 'biz',
     E170: 'e190', E175: 'e190', E75L: 'e190', E75S: 'e190', E190: 'e190', E195: 'e190', E290: 'e190', E295: 'e190',
   };
 
@@ -176,7 +186,7 @@
     const doorY = a.decks === 2 ? c - r * .12 : c - r * .6;
 
     // Wing (near side, seen a touch from below) and its tip
-    const xw = X(a.wp), cw = L * (a.narrow ? .15 : .17), span = L * (a.narrow ? .17 : .2);
+    const xw = X(a.wp), cw = L * (a.eng === 'prop' ? .12 : a.narrow ? .15 : .17), span = L * (a.eng === 'prop' ? .06 : a.narrow ? .17 : .2);
     const yR = bot - r * .22, yT = bot + r * (a.narrow ? .42 : .5);
     const tipLE = [xw + span, yT], tipTE = [xw + span + cw * (a.tip === 'raked' ? .16 : .3), yT - r * .03];
     const wing = P([[xw, yR], [xw + cw, yR + r * .1], tipTE, tipLE, 'Z']);
@@ -198,6 +208,16 @@
     const podUnder = (s, k) => { const [lx, ly] = wingAt(s); const R = er * k; engines.push({ x: lx - len * k * .42, y: ly + R * .86, r: R, len: len * k, wy: ly, wx: lx }); };
     if (a.eng === 4) { podUnder(.26, .9); podUnder(.6, 1); }
     else if (a.eng === 2) podUnder(.34, 1);
+    let props = [], wingHigh = '';
+    if (a.eng === 'prop') {
+      const pw = L * .12, pR = r * .4;
+      if (a.wing === 'high') {
+        wingHigh = P([[xw, top + r * .02], [xw + pw, top + r * .06], [xw + pw + L * .025, top + r * .4], [xw + L * .035, top + r * .42], 'Z']);
+        props.push({ x: xw - r * .9, y: top + r * .52, r: pR, len: pw + r * 1.7 });
+      } else {
+        props.push({ x: xw - r * .9, y: yR - r * .16, r: pR * .9, len: pw + r * 1.2 });
+      }
+    }
     const rear = a.eng === 'rear' ? { x: X(.7), y: c - r * .72, r: er * .9, len: len * .82 } : null;
 
     // Fin and tailplane
@@ -214,7 +234,16 @@
     const wrapTop = `M${f1(X(.58))} ${f1(top - 10)} Q${f1(X(.72))} ${f1(top + r * .1)} ${f1(X(.82))} ${f1(c + r * .15)} L${f1(xE + 12)} ${f1(c + r * .3)} L${f1(xE + 12)} ${f1(top - 10)} Z`;
     const wrapSmall = P([[fx0 + L * .02, top - 10], [fx0 - L * .03, top + 2], `Q${f1(fx0 + L * .06)} ${f1(c - r * .15)}`, [xE + 12, c + r * .1], [xE + 12, top - 10], 'Z']);
 
-    return { L, r, xN, xE, c, top, bot, nl, d, cockpit, paneX, doors, doorW, doorH, doorY, rows, winW, winH, wing, tip, fairing, engines, rear, fin, stab, finBox, logoC, logoS, wrap, wrapSmall, wrapTop, ttail: a.ttail, chevron: a.chevron, flat: a.flat, decks: a.decks };
+    return { L, r, xN, xE, c, top, bot, nl, d, cockpit, paneX, doors, doorW, doorH, doorY, rows, winW, winH, wing, tip, fairing, engines, rear, props, wingHigh, highWing: a.wing === 'high', fin, stab, finBox, logoC, logoS, wrap, wrapSmall, wrapTop, ttail: a.ttail, chevron: a.chevron, flat: a.flat, decks: a.decks };
+  }
+
+  function propNacelle(e, col, outline, gid) {
+    const { x, y, r: R, len } = e;
+    const pod = `M${f1(x + R * .45)} ${f1(y - R)} L${f1(x + len)} ${f1(y - R * .55)} L${f1(x + len)} ${f1(y + R * .85)} L${f1(x + R * .45)} ${f1(y + R)} Q${f1(x)} ${f1(y)} ${f1(x + R * .45)} ${f1(y - R)} Z`;
+    return `<ellipse cx="${f1(x - R * .1)}" cy="${f1(y)}" rx="${f1(R * .16)}" ry="${f1(R * 3.1)}" fill="#8a94a2" fill-opacity=".22"/>`
+      + `<path d="M${f1(x - R * .1)} ${f1(y - R * 2.9)} L${f1(x - R * .02)} ${f1(y - R * .2)} M${f1(x - R * .1)} ${f1(y + R * 2.9)} L${f1(x - R * .02)} ${f1(y + R * .2)}" stroke="#5d6774" stroke-opacity=".35" stroke-width="${f1(R * .18)}" stroke-linecap="round"/>`
+      + `<path d="${pod}" fill="${col}" stroke="${outline}" stroke-width="1.2"/><path d="${pod}" fill="url(#${gid})"/>`
+      + `<path d="M${f1(x + R * .5)} ${f1(y - R * .6)} Q${f1(x - R * .55)} ${f1(y)} ${f1(x + R * .5)} ${f1(y + R * .6)} Z" fill="#59626e"/>`;
   }
 
   function nacelle(e, col, outline, chevron, flat) {
@@ -290,13 +319,68 @@
       ${F.ttail ? `<path d="${F.stab}" fill="${L.stab || fin}" stroke="${outline}" stroke-width="1"/>` : ''}
       ${rear}
       ${reg ? `<text x="${f1(F.xN + F.L * .655)}" y="${f1(F.c + r * .14)}" font-family="Helvetica Neue, Arial, sans-serif" font-size="${f1(r * .16)}" fill="#39424f">${esc(reg)}</text>` : ''}
-      <path d="${F.fairing}" fill="${L.belly || '#e6e9ed'}"/>
-      <path d="${F.wing}" fill="#d7dce2" stroke="${outline}" stroke-width="1.2"/>
+      ${F.highWing ? '' : `<path d="${F.fairing}" fill="${L.belly || '#e6e9ed'}"/>
+      <path d="${F.wing}" fill="#d7dce2" stroke="${outline}" stroke-width="1.2"/>`}
       ${F.tip ? `<path d="${F.tip}" fill="${L.tip || '#d7dce2'}" stroke="${outline}" stroke-width="1"/>` : ''}
-      ${engines}`;
+      ${engines}
+      ${F.highWing ? `<path d="${F.wingHigh}" fill="#d7dce2" stroke="${outline}" stroke-width="1.2"/>` : ''}
+      ${F.props.map(e => propNacelle(e, engCol, outline, id + 's')).join('')}`;
     return `<svg class="liv" viewBox="0 0 1000 270" aria-label="${esc(L.name || name || 'Aircraft')} livery">${art}</svg>`;
   }
 
-  window.Livery = { svg, TOP, AF, TYPE };
+
+  /* ---------- Small aircraft: turboprops reuse the airliner drawing; light planes and helicopters get their own ---------- */
+  const SINGLE = new Set(['PC12', 'PC21', 'C208', 'TBM9', 'TBM8', 'TBM7', 'DH2T', 'DHC2', 'GA8']);
+  function lightPlane({ reg, color, lowWing }) {
+    const id = 'lv' + (++uid), o = '#c3c9d1';
+    const body = 'M150 150 C150 130 168 120 196 118 L320 108 L470 100 C520 100 560 112 610 122 C700 132 790 138 872 138 L878 152 C790 158 690 166 560 172 L470 178 L250 180 C196 180 150 172 150 150 Z';
+    const wing = lowWing ? 'M300 168 L540 164 L548 176 L306 184 Z' : 'M296 98 L566 94 L572 106 L298 112 Z';
+    return `<svg class="liv" viewBox="0 0 1000 270" aria-label="Light aircraft">
+      <defs><clipPath id="${id}b"><path d="${body}"/></clipPath>
+        <linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#0b1420" stop-opacity=".16"/></linearGradient></defs>
+      <g stroke="#7c8592" stroke-width="5" stroke-linecap="round"><path d="M262 180 L282 222"/><path d="M186 170 L178 216"/></g>
+      <circle cx="284" cy="226" r="17" fill="#2b333e"/><circle cx="178" cy="220" r="13" fill="#2b333e"/>
+      <path d="${body}" fill="#fbfcfd" stroke="${o}" stroke-width="1.5"/>
+      <g clip-path="url(#${id}b)"><rect x="0" y="150" width="1000" height="9" fill="${color}"/><rect x="0" y="162" width="1000" height="4" fill="${color}" opacity=".6"/><rect x="0" y="80" width="1000" height="110" fill="url(#${id}s)"/></g>
+      <path d="M326 110 L292 146 L372 146 L380 108 Z M392 107 L386 146 L466 146 L466 102 Z" fill="#33404e"/>
+      <path d="M780 140 L840 64 L884 62 L878 140 Z" fill="${color}" stroke="${color}"/>
+      <path d="M800 146 L906 140 L912 150 L812 156 Z" fill="#e4e8ec" stroke="${o}"/>
+      <path d="${wing}" fill="#e4e8ec" stroke="${o}"/>
+      ${lowWing ? '' : '<path d="M330 168 L452 108" stroke="#9aa3ad" stroke-width="4"/>'}
+      <ellipse cx="146" cy="150" rx="9" ry="74" fill="#8a94a2" fill-opacity=".22"/>
+      <path d="M156 138 Q128 150 156 162 Z" fill="#59626e"/>
+      ${reg ? `<text x="640" y="134" font-family="Helvetica Neue, Arial, sans-serif" font-weight="700" font-size="17" fill="#39424f">${esc(reg)}</text>` : ''}
+    </svg>`;
+  }
+  function helicopter({ reg, color }) {
+    const id = 'lv' + (++uid), o = '#c3c9d1';
+    const body = 'M210 168 C210 124 254 100 330 98 L430 100 C476 102 506 124 512 150 L770 148 L770 162 L512 176 C496 198 452 204 330 204 C252 204 210 196 210 168 Z';
+    return `<svg class="liv" viewBox="0 0 1000 270" aria-label="Helicopter">
+      <defs><clipPath id="${id}b"><path d="${body}"/></clipPath>
+        <linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#0b1420" stop-opacity=".18"/></linearGradient></defs>
+      <path d="M150 64 L640 64" stroke="#5d6774" stroke-width="5" stroke-linecap="round" stroke-opacity=".55"/>
+      <ellipse cx="395" cy="64" rx="260" ry="9" fill="#8a94a2" fill-opacity=".16"/>
+      <path d="M380 98 L384 68 L406 68 L410 98 Z" fill="#7c8592"/>
+      <path d="M340 98 C350 84 440 84 452 100 Z" fill="#dfe3e8" stroke="${o}"/>
+      <g stroke="#7c8592" stroke-width="5" stroke-linecap="round" fill="none"><path d="M268 200 L254 232 M452 202 L466 232"/><path d="M210 234 L500 234 Q512 234 516 226"/></g>
+      <path d="${body}" fill="#fbfcfd" stroke="${o}" stroke-width="1.5"/>
+      <g clip-path="url(#${id}b)"><rect x="0" y="160" width="1000" height="50" fill="${color}"/><rect x="0" y="90" width="1000" height="120" fill="url(#${id}s)"/></g>
+      <path d="M222 160 C226 128 256 110 300 106 L310 160 Z" fill="#33404e"/>
+      <path d="M326 108 L400 108 L400 150 L330 150 Z" fill="#33404e"/>
+      <path d="M752 162 L806 96 L840 96 L812 166 Z" fill="${color}"/>
+      <path d="M724 160 L780 154 L784 164 L728 168 Z" fill="#e4e8ec" stroke="${o}"/>
+      <circle cx="830" cy="104" r="34" fill="#8a94a2" fill-opacity=".18"/><path d="M830 72 L830 136" stroke="#5d6774" stroke-width="4" stroke-opacity=".5"/>
+      ${reg ? `<text x="560" y="144" font-family="Helvetica Neue, Arial, sans-serif" font-weight="700" font-size="17" fill="#39424f">${esc(reg)}</text>` : ''}
+    </svg>`;
+  }
+  function small({ family, type = '', reg = '', name = '', color = '#7b8494', icao = '' }) {
+    const T = (type || '').toUpperCase();
+    if (family === 'heli') return helicopter({ reg, color });
+    if (family === 'light' || SINGLE.has(T)) return lightPlane({ reg, color, lowWing: /^(P28|PA28|PA32|PA34|PA44|PA46|BE|SR2|S22|DA4|DA6|PC12|PC21|TBM|RV)/.test(T) });
+    if (family === 'prop') return svg({ icao, type: AF[TYPE[T]] ? T : 'SF34', reg, name, color, wide: false });
+    return '';
+  }
+
+  window.Livery = { svg, small, TOP, AF, TYPE };
   window.LV_LOGOS = LOGOS;
 })();
