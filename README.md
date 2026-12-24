@@ -7,13 +7,13 @@ A live plane-spotting display for a phone Home Screen or an 800×480 wall frame.
 - **Log:** what just passed and when, plus daily counts, for planes that came within 10 km while the page was open. It is kept only on the device.
 - **Settings:** location, units, airline flights only, and light or dark.
 
-By default the page uses your phone's location (you'll be asked once). To set a fixed place instead, add it to the link:
+The page asks where you are each time it is opened: your phone's location, your last address, or a new one. For a wall frame, put a fixed place in the link and it won't ask:
 
     https://<this site>/?lat=-33.86&lon=151.21&place=Home
 
 Other options: `radius` (nautical miles, default 15), `demo=1` (sample planes), `theme=day|night` (default switches by Sydney time).
 
-Positions come through the relay from [OpenSky](https://opensky-network.org), [adsb.fi](https://adsb.fi) or [adsb.lol](https://api.adsb.lol), whichever answers first. adsb.lol allows 500 requests a day, so the page paces itself and works out where each plane has got to between updates. Routes and aircraft owners come from [adsbdb](https://www.adsbdb.com). Routes are crowd-sourced, so an airport that doesn't fit what the plane is doing is left blank.
+Positions come through the relay from the first of these that answers: [adsb.lol](https://adsb.lol) with a key, [FlyItalyADSB](https://flyitalyadsb.com) with a key, [adsb.fi](https://adsb.fi), adsb.lol without a key, then [OpenSky](https://opensky-network.org). The page paces itself to the allowance of the source in use and works out where each plane has got to between updates. Routes and aircraft owners come from [adsbdb](https://www.adsbdb.com). Routes are crowd-sourced, so an airport that doesn't fit what the plane is doing is left blank.
 
 ## Live data relay
 
@@ -23,4 +23,6 @@ The flight feeds don't let web pages read them directly, so live data goes throu
 2. Edit its code, replace everything with [`proxy/worker.js`](proxy/worker.js), and deploy again.
 3. Put the Worker's address (e.g. `https://sky-relay.yourname.workers.dev`) in `PROXY` in `index.html`, or add `&proxy=<address>` to your link.
 
-The Worker only answers this site, and shares one feed request between viewers every 30 seconds. It leaves a feed alone for a while after it refuses, and repeats its last answer for up to 5 minutes if every feed is down.
+4. Recommended: add free keys under the Worker's Settings > Variables and Secrets, as `ADSB_LOL_KEY` and `FLYITALY_KEY`. Without a key, adsb.lol counts requests by internet address, and a Worker shares its address with other people's Workers.
+
+Open `https://<your-worker>.workers.dev/?status` to see the version running and the sources it can use. The Worker only answers this site, shares one request between viewers for 25 seconds, leaves a source alone for a while after it refuses, and repeats its last answer for up to 5 minutes if every source fails.

@@ -141,6 +141,12 @@
   .cols li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .cols ul { list-style: none; margin: 0; padding: 0; }
   .cols li span { color: var(--ink-2); white-space: nowrap; }
+  #ask { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; text-align: center; }
+  #ask h1 { font-size: calc(var(--k) * .042); letter-spacing: -.02em; margin: 0 0 4px; }
+  #ask div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: min(100%, 560px); }
+  #ask button { padding: 12px 18px; font-size: 15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .credit { font-size: 12px; }
+  .credit a { color: inherit; }
   .set { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
   .set button { padding: 11px 14px; }
   .set > span:first-child { width: 6.5em; font-weight: 600; }
@@ -313,19 +319,18 @@ function checkRoute(r, p) {
 const PROXY = 'https://sky-relay.j8j7n86zch.workers.dev';
 const relay = (q.get('proxy') || PROXY).replace(/\/$/, '');
 
-/* The feed in use allows about 500 requests a day. Between updates the page works out where each plane has got to,
-   so it can ask less often: every 30 s for the first hour of a day, then paced to last until midnight UTC, sooner when
+/* The feeds allow a limited number of requests a day. Between updates the page works out where each plane has got to,
+   so it can ask less often: every 30 s for the first quarter of the allowance, then paced to last until midnight UTC, sooner when
    a plane is about to pass close by. */
-const DAILY = 480, FREE = 120;
+let daily = store.get('sky.daily', 500);   // the relay says how much the source in use allows
 const budget = () => { const d = new Date().toISOString().slice(0, 10), b = store.get('sky.budget', null); return b?.d === d ? b : { d, n: 0 }; };
-let feedLimited = true, failures = 0, lastOk = 0, lastTry = 0, loading = false;
+let source = '', failures = 0, lastOk = 0, lastTry = 0, loading = false;
 function waitMs() {
   if (failures) return [30e3, 60e3, 120e3, 300e3][Math.min(failures, 4) - 1];
-  if (!feedLimited) return 30e3;
-  const { n } = budget();
-  if (n < FREE) return 31e3;
-  if (n >= DAILY) return 300e3;
-  const left = (86400e3 - Date.now() % 86400e3) / (DAILY - n);
+  const { n } = budget(), plan = daily * .95;
+  if (daily > 2880 || n < plan / 4) return 31e3;
+  if (n >= plan) return 300e3;
+  const left = (86400e3 - Date.now() % 86400e3) / (plan - n);
   const soon = planes.some(p => { const c = closest(p); return c.t > 0 && c.t < 180 && c.km < 6; });
   return Math.min(300e3, Math.max(31e3, soon ? left / 3 : left));
 }
@@ -380,7 +385,7 @@ async function poll() {
     if (!r.ok) throw new Error('relay: ' + r.status);
     const j = await r.json();
     if (at[0] === CFG.lat && at[1] === CFG.lon || distKm(...at, CFG.lat, CFG.lon) < 5) {
-      feedLimited = j.feed !== 0;
+      source = j.source || ''; daily = j.daily || 500; store.set('sky.daily', daily);
       lastOk = Date.now() - (j.age || 0) * 1000; failures = 0;   // age: how old the relay's copy is
       take(j.ac || [], lastOk);
     }
@@ -493,7 +498,7 @@ function draw(force) {
   const p = choose();
   if (view === 'radar') drawRadar(p);
   if (view !== 'main') { shown = p?.hex || null; topKey = ''; setStatus(); return; }
-  if (!p) { shown = null; topKey = ''; if (hasLoc()) showNothing(); setStatus(); return; }
+  if (!p) { shown = null; topKey = ''; if (hasLoc()) showNothing(); else showEmpty('Finding you', 'Tap Allow if your phone asks to share your location.'); setStatus(); return; }
   const flipTiles = force || p.hex !== shown || Date.now() - slow > 2900;
   shown = p.hex;
   const raw = getRoute(p), route = checkRoute(raw, p), noRoute = !route;
@@ -576,15 +581,17 @@ function showNothing() {
 /* ---------- Radar, Log and Settings ---------- */
 let view = 'main';
 function open(v) {
+  if (v === 'main' && !hasLoc() && !locating) v = 'ask';
   view = v; $('app').dataset.view = v;
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
   $('panel').innerHTML = ''; $('panel').scrollTop = 0;
   if (v === 'log') drawLog();
   if (v === 'settings') drawSettings();
+  if (v === 'ask') drawAsk();
   draw(true);
 }
 let closeTimer = 0;
-function idle() { clearTimeout(closeTimer); closeTimer = setTimeout(() => { if (view !== 'main' && document.activeElement?.id !== 'addrInput') open('main'); }, 120e3); }   // a wall frame goes back to the display by itself
+function idle() { clearTimeout(closeTimer); closeTimer = setTimeout(() => { if (view !== 'main' && view !== 'ask' && document.activeElement?.id !== 'addrInput') open('main'); }, 120e3); }   // a wall frame goes back to the display by itself
 
 function drawRadar() {
   if (!$('panel').firstChild) $('panel').innerHTML = '<div class="split"><div id="big"></div><div class="rows" id="rows"></div></div>';
@@ -659,12 +666,11 @@ function drawLog() {
 function drawSettings() {
   const opts = (key, list) => list.map(([v, t]) => `<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${SET[key] === v}">${t}</button>`).join('');
   $('panel').innerHTML = `
-    <div class="set"><span>Location</span><form id="addrForm">
-      <input id="addrInput" type="text" placeholder="e.g. 10 Main St, Sydney NSW" aria-label="Address" autocomplete="street-address" enterkeyhint="search">
-      <button class="primary" type="submit">Show planes here</button><button id="useGps" type="button">Use my location</button></form><p id="addrMsg" role="status"></p></div>
+    <div class="set"><span>Location</span>${locForm(true)}<button id="useGps" type="button">Use my location</button><p id="addrMsg" role="status"></p></div>
     <div class="set"><span>Units</span>${opts('units', [['metric', 'ft, km/h, km'], ['allmetric', 'm, km/h, km'], ['pilot', 'ft, knots, nm']])}</div>
     <div class="set"><span>Planes</span>${opts('show', [['all', 'Everything'], ['airline', 'Airline flights only']])}</div>
-    <div class="set"><span>Colours</span>${opts('theme', [['auto', 'Dark at night'], ['day', 'Always light'], ['night', 'Always dark']])}</div>`;
+    <div class="set"><span>Colours</span>${opts('theme', [['auto', 'Dark at night'], ['day', 'Always light'], ['night', 'Always dark']])}</div>
+    <p class="credit">Flight data: <a href="https://adsb.lol">adsb.lol</a> (ODbL), <a href="https://adsb.fi">adsb.fi</a>, <a href="https://flyitalyadsb.com">FlyItalyADSB</a> (CC BY-SA 4.0) or <a href="https://opensky-network.org">OpenSky</a>. Routes: <a href="https://www.adsbdb.com">adsbdb</a>. Addresses: <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.${source ? " Planes are coming from " + esc(source.replace(" (key)", "")) + " right now." : ""}</p>`;
 }
 
 /* ---------- Status and clock ---------- */
@@ -703,23 +709,34 @@ function moveTo(lat, lon) {
   if (far) { tracks.clear(); lastOk = 0; if (!failures) lastTry = 0; }
   poll(); draw(true);
 }
-function useHome(h) { stopGps(); CFG.place = h.label || ''; setPlaceName(CFG.place); moveTo(h.lat, h.lon); }
+function useHome(h) { stopGps(); locating = false; CFG.place = h.label || ''; setPlaceName(CFG.place); moveTo(h.lat, h.lon); }
 function stopGps() { if (gpsWatch != null) { navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; } }
+let locating = false, note = '';
+function askAgain(text) { locating = false; note = text; open('ask'); }
 function startGps() {
-  if (!navigator.geolocation) { showEmpty('No location', 'This browser can’t share location. Type an address in Settings instead.'); return; }
-  if (gpsWatch != null) return;
+  stopGps(); locating = true;
+  if (!navigator.geolocation) return askAgain('This browser can’t share its location. Type an address instead.');
   gpsWatch = navigator.geolocation.watchPosition(
-    p => moveTo(p.coords.latitude, p.coords.longitude),
+    p => { locating = false; moveTo(p.coords.latitude, p.coords.longitude); },
     e => {
-      if (e.code !== 1 && hasLoc()) return;   // a brief GPS dropout: keep the last position
-      stopGps(); if (!hasLoc()) showEmpty('Location is off', 'Allow location for this site in Settings, or tap Settings above and type an address.');
+      if (e.code !== 1 && !locating) return;   // a brief dropout: keep the last position
+      stopGps();
+      askAgain(e.code === 1 ? 'Location is turned off for this page. Allow it in your phone’s settings, or type an address.' : 'Couldn’t get your location. Try again, or type an address.');
     },
     { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 });
 }
-if (!CFG.demo && !hasLoc()) {
+/* Ask where to look each time the page is opened, or brought back after half an hour. Not asked: links with ?lat&lon
+   (a wall frame has nobody to answer), sample planes, and this page reloading itself for an update. */
+const fixedPlace = hasLoc() || CFG.demo || inFrame;
+const locForm = primary => `<form id="addrForm">
+  <input id="addrInput" type="text" placeholder="e.g. 10 Main St, Sydney NSW" aria-label="Address" autocomplete="street-address" enterkeyhint="search">
+  <button${primary ? ' class="primary"' : ''} type="submit">Show planes here</button></form>`;
+function drawAsk() {
   const home = store.get(HOME_KEY, null);
-  if (home && Number.isFinite(home.lat)) { CFG.lat = home.lat; CFG.lon = home.lon; CFG.place = home.label || ''; setPlaceName(CFG.place); }
-  else { showEmpty('Finding you', 'Allow location when Safari asks, or tap Settings above and type an address.'); startGps(); }
+  $('panel').innerHTML = `<div id="ask"><h1>Where are you watching from?</h1>
+    <div><button id="useGps" class="primary" type="button">Use my location</button>${home && Number.isFinite(home.lat) ? `<button id="useHome" type="button">${esc(home.label || 'Last address')}</button>` : ''}</div>
+    <div>${locForm(false)}</div><p id="addrMsg" role="status">${esc(note)}</p></div>`;
+  note = '';
 }
 
 /* ---------- Taps ---------- */
@@ -729,7 +746,8 @@ $('app').addEventListener('click', e => {
   if (e.target.closest('#mini')) open('radar');
   else if (hit) { pin = { hex: hit.dataset.hex, until: Date.now() + 300e3 }; shown = pin.hex; open('main'); }
   else if (set) { SET[set.dataset.set] = set.dataset.v; store.set('sky.settings', SET); updateClock(); drawSettings(); }
-  else if (e.target.id === 'useGps') { store.set(HOME_KEY, null); CFG.place = ''; setPlaceName(''); startGps(); open('main'); }
+  else if (e.target.id === 'useGps') { CFG.place = ''; setPlaceName(''); CFG.lat = CFG.lon = NaN; tracks.clear(); lastOk = 0; locating = true; open('main'); startGps(); }
+  else if (e.target.id === 'useHome') { useHome(store.get(HOME_KEY, null)); open('main'); }
 });
 /* Address entry: look up with OpenStreetMap's Nominatim (one search per submit). */
 $('app').addEventListener('submit', async e => {
@@ -746,13 +764,22 @@ $('app').addEventListener('submit', async e => {
     store.set(HOME_KEY, h); document.activeElement?.blur(); useHome(h); open('main');
   } catch { say('Couldn’t look that up. Check the connection and try again.'); }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); draw(true); keepAwake(); } });
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (!fixedPlace && hiddenAt && Date.now() - hiddenAt > 1800e3) open('ask');
+  if (!document.hidden) { poll(); draw(true); keepAwake(); }
+});
 addEventListener('online', () => { failures = 0; lastTry = 0; poll(); });
 addEventListener('pointerdown', () => { holdUntil = Date.now() + 1500; keepAwake(); idle(); });
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { holdUntil = Date.now() + 400; });
 
 if (inFrame && !CFG.demo) { CFG.demo = true; $('place').textContent += ' (preview with sample planes)'; if (!hasLoc()) Object.assign(CFG, { lat: -33.86, lon: 151.21 }); }
 updateClock(); setInterval(updateClock, 15000);
+if (!fixedPlace) {
+  let back = null; try { back = JSON.parse(sessionStorage.getItem('sky.back')); sessionStorage.removeItem('sky.back'); } catch {}
+  if (back?.gps) startGps(); else if (Number.isFinite(back?.lat)) useHome(back); else open('ask');
+}
 poll(); setInterval(() => { poll(); draw(); }, 1000);
 keepAwake();
 
@@ -764,7 +791,10 @@ async function checkVersion() {
     const tags = await Promise.all(['./', 'liveries.js'].map(async u => { const r = await fetch(u, { method: 'HEAD', cache: 'no-cache' }); return r.ok ? r.headers.get('ETag') : null; }));
     if (tags.some(t => !t)) return;
     const v = tags.join();
-    if (version && v !== version) location.reload();
+    if (version && v !== version) {
+      if (!fixedPlace) try { sessionStorage.setItem('sky.back', JSON.stringify(gpsWatch != null ? { gps: true } : { lat: CFG.lat, lon: CFG.lon, label: CFG.place })); } catch {}
+      location.reload();
+    }
     version = v;
   } catch {}
 }
