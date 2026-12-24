@@ -1,108 +1,112 @@
 // Cloudflare Worker: a tiny relay so the display page can read live flight data.
-// The free flight feeds don't let web pages read them directly (no CORS headers), so this
-// fetches the feed server-side and adds the header. Only the page's own site may use it.
+// The free flight feeds don't let web pages read them directly (no CORS headers), or need a key that
+// mustn't be public, so this fetches the feed server-side. Only the page's own site may use it.
 //
 // Request: https://<your-worker>.workers.dev/?lat=-33.86&lon=151.21&nm=15
+// Check:   https://<your-worker>.workers.dev/?status   (version, and which keys are set)
+//
+// Keys go in the Worker's Settings > Variables and Secrets, never in this file. All are optional:
+//   ADSB_LOL_KEY       free key from adsb.lol: its own daily allowance
+//   FLYITALY_KEY       free key from flyitalyadsb.com: 300,000 requests a month
+//   OPENSKY_CLIENT_ID, OPENSKY_CLIENT_SECRET
 
+const VERSION = 4;
 const ALLOWED_ORIGINS = ['https://8zz29tvzck-spec.github.io'];
+const AGENT = 'sky-overhead display (personal, non-commercial)';
+const FRESH = 25e3, KEEP = 300e3;   // share an answer for 25 s; repeat it for up to 5 minutes if every source fails
 
-// OpenSky Network: free account, OAuth client credentials kept as Worker secrets
-// (OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET). Without them it works anonymously, with fewer requests.
-const OPENSKY_TOKEN = 'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token';
-let osToken = null, osTokenExp = 0;
-async function openskyToken(env) {
-  if (!env.OPENSKY_CLIENT_ID || !env.OPENSKY_CLIENT_SECRET) return null;
-  if (osToken && Date.now() < osTokenExp) return osToken;
-  const r = await fetch(OPENSKY_TOKEN, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.OPENSKY_CLIENT_ID, client_secret: env.OPENSKY_CLIENT_SECRET }),
-  });
-  if (!r.ok) throw new Error('OpenSky token: HTTP ' + r.status);
-  const j = await r.json();
-  osToken = j.access_token;
-  osTokenExp = Date.now() + (j.expires_in - 300) * 1000;   // refresh 5 minutes early
-  return osToken;
-}
-// Convert OpenSky state vectors to the same shape as adsb.lol / adsb.fi ("ac" list).
-function fromOpenSky(states) {
-  return (states || []).filter(s => s[6] != null && s[5] != null && !s[8]).map(s => ({
-    hex: s[0], flight: (s[1] || '').trim(), t: '', r: '',
-    alt_baro: s[7] != null ? Math.round(s[7] * 3.28084) : null,   // metres to feet
-    gs: s[9] != null ? s[9] / 0.514444 : 0,                        // m/s to knots
-    track: s[10] ?? 0, lat: s[6], lon: s[5],
-  })).filter(a => a.alt_baro != null);
-}
+const get = (url, headers = {}, more = {}) => fetch(url, { ...more, headers: { 'User-Agent': AGENT, ...headers }, signal: AbortSignal.timeout(6000) });
+class Refused extends Error { constructor(r) { super('HTTP ' + r.status); this.status = r.status; this.retry = Number(r.headers.get('Retry-After')) || 0; } }
+const json = async r => { if (!r.ok) throw new Refused(r); return r.json(); };
+const list = j => { const a = j.ac || j.aircraft; if (!Array.isArray(a)) throw new Error('unexpected answer'); return a; };
 
-const FEEDS = [
-  'opensky',                                                                      // handled below
-  (la, lo, nm) => `https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/${nm}`, // no daily cap
-  (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`,              // 500 requests/day
+// Sources in the order they are tried. `daily` tells the page how many requests a day it may plan for.
+const SOURCES = [
+  { name: 'adsb.lol (key)', needs: ['ADSB_LOL_KEY'], daily: 1000,
+    load: async (e, la, lo, nm) => list(await json(await get(`https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`, { 'x-api-key': e.ADSB_LOL_KEY }))) },
+  { name: 'FlyItalyADSB', needs: ['FLYITALY_KEY'], daily: 9000,
+    load: async (e, la, lo, nm) => list(await json(await get(`https://api.flyitalyadsb.com/v2/lat/${la}/lon/${lo}/dist/${Math.ceil(nm * 1.852)}`, { 'X-Api-Key': e.FLYITALY_KEY }))) },
+  { name: 'adsb.fi', needs: [], daily: 5000,
+    load: async (e, la, lo, nm) => list(await json(await get(`https://opendata.adsb.fi/api/v3/lat/${la}/lon/${lo}/dist/${nm}`))) },
+  { name: 'adsb.lol', needs: [], daily: 500,
+    load: async (e, la, lo, nm) => list(await json(await get(`https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`))) },
+  { name: 'AvioADSB', needs: [], daily: 100,
+    load: async (e, la, lo, nm) => list(await json(await get(`https://avioadsb.org/v1/point/${la}/${lo}/${nm}`))) },
+  { name: 'OpenSky', needs: ['OPENSKY_CLIENT_ID', 'OPENSKY_CLIENT_SECRET'], daily: 3800, load: openSky },
 ];
 
-function boxAround(lat, lon, nm) {
-  const dLat = nm * 1.852 / 111.32, dLon = dLat / Math.cos(lat * Math.PI / 180);
-  return { la0: (lat - dLat).toFixed(4), la1: (lat + dLat).toFixed(4), lo0: (lon - dLon).toFixed(4), lo1: (lon + dLon).toFixed(4) };
+let osToken = null, osTokenExp = 0;
+async function openSky(env, lat, lon, nm) {
+  if (!osToken || Date.now() > osTokenExp) {
+    const j = await json(await get('https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token',
+      { 'Content-Type': 'application/x-www-form-urlencoded' },
+      { method: 'POST', body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.OPENSKY_CLIENT_ID, client_secret: env.OPENSKY_CLIENT_SECRET }) }));
+    osToken = j.access_token; osTokenExp = Date.now() + (j.expires_in - 300) * 1000;
+  }
+  const la = Number(lat), lo = Number(lon), dLat = nm * 1.852 / 111.32, dLon = dLat / Math.cos(la * Math.PI / 180);
+  const j = await json(await get(`https://opensky-network.org/api/states/all?lamin=${(la - dLat).toFixed(4)}&lomin=${(lo - dLon).toFixed(4)}&lamax=${(la + dLat).toFixed(4)}&lomax=${(lo + dLon).toFixed(4)}`, { Authorization: 'Bearer ' + osToken }));
+  // Convert to the shape the other sources share.
+  return (j.states || []).filter(s => s[6] != null && s[5] != null && !s[8] && s[7] != null).map(s => ({
+    hex: s[0], flight: (s[1] || '').trim(), t: '', r: '', alt_baro: Math.round(s[7] * 3.28084), gs: (s[9] || 0) / 0.514444,
+    baro_rate: Math.round((s[11] || 0) * 196.85), track: s[10] ?? 0, squawk: s[14] || '', lat: s[6], lon: s[5],
+  }));
+}
+
+// Remember answers and refusals in this Worker's memory, and in Cloudflare's cache for its other copies.
+const memory = new Map();
+async function recall(key) {
+  const m = memory.get(key);
+  if (m && m.until > Date.now()) return m.value;
+  try { const r = await caches.default.match(new Request('https://cache.local/v4/' + key)); if (r) return await r.json(); } catch {}
+  return null;
+}
+async function remember(key, value, ms) {
+  if (memory.size > 200) memory.clear();
+  memory.set(key, { value, until: Date.now() + ms });
+  try { await caches.default.put(new Request('https://cache.local/v4/' + key), new Response(JSON.stringify(value), { headers: { 'Cache-Control': 'max-age=' + Math.ceil(ms / 1000) } })); } catch {}
 }
 
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
-    const cors = {
+    const headers = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
-      'Access-Control-Allow-Methods': 'GET, OPTIONS',
-      'Vary': 'Origin',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Vary': 'Origin', 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
     };
-    if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
-    if (origin && !ALLOWED_ORIGINS.includes(origin)) return new Response('Forbidden', { status: 403, headers: cors });
+    const reply = (body, status = 200) => new Response(JSON.stringify({ ...body, version: VERSION }), { status, headers });
+    if (request.method === 'OPTIONS') return new Response(null, { headers });
+    if (origin && !ALLOWED_ORIGINS.includes(origin)) return reply({ error: 'Forbidden' }, 403);
 
-    const u = new URL(request.url);
-    const lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
-    const nm = Math.min(Math.max(Number(u.searchParams.get('nm')) || 15, 1), 50);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-      return new Response('Bad location', { status: 400, headers: cors });
-    }
+    const ready = SOURCES.filter(s => s.needs.every(k => env[k]));
+    const q = new URL(request.url).searchParams;
+    if (q.has('status')) return reply({ sources: ready.map(s => s.name) });
+
+    const lat = parseFloat(q.get('lat')), lon = parseFloat(q.get('lon')), nm = Math.min(Math.max(Math.round(Number(q.get('nm'))) || 15, 1), 50);
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return reply({ error: 'Bad location' }, 400);
     const la = lat.toFixed(2), lo = lon.toFixed(2);   // about 1 km: nearby viewers share answers
+    const key = `${la}/${lo}/${nm}`;
+    const send = s => reply({ ...s, age: Math.round((Date.now() - s.at) / 1000) });
 
-    // Share one upstream call between viewers for 30 seconds. Keep the last answer for 5 minutes in case every feed fails.
-    const cache = caches.default;
-    const key = new Request(`https://cache.local/v2/${la}/${lo}/${nm}`);
-    const send = (saved, extra = {}) => new Response(
-      JSON.stringify({ ...saved, ...extra, age: Math.round((Date.now() - saved.at) / 1000) }),
-      { headers: { ...cors, 'Content-Type': 'application/json', 'X-Feed': String(saved.feed) } });
-    const hit = await cache.match(key);
-    const saved = hit ? await hit.json() : null;
-    if (saved && Date.now() - saved.at < 30e3) return send(saved);
-
-    // A feed that just refused is left alone for a while, so it doesn't slow every answer or use up its allowance.
-    const restKey = i => new Request('https://cache.local/v2/rest/' + i);
-    const rest = (i, seconds) => ctx.waitUntil(cache.put(restKey(i), new Response('1', { headers: { 'Cache-Control': 'max-age=' + seconds } })));
+    const saved = await recall(key);
+    if (saved && Date.now() - saved.at < FRESH) return send(saved);
 
     const problems = [];
-    for (let i = 0; i < FEEDS.length; i++) {
-      if (await cache.match(restKey(i))) { problems.push(`feed ${i}: resting`); continue; }
+    for (const s of ready) {
+      const restKey = 'rest/' + encodeURIComponent(s.name);
+      const resting = await recall(restKey);
+      if (resting) { problems.push(`${s.name}: ${resting}, resting`); continue; }
       try {
-        let ac;
-        if (FEEDS[i] === 'opensky') {
-          const bbox = boxAround(lat, lon, nm);
-          const headers = { 'User-Agent': 'sky-overhead display (personal)' };
-          const tok = await openskyToken(env);
-          if (tok) headers.Authorization = 'Bearer ' + tok;
-          const r = await fetch(`https://opensky-network.org/api/states/all?lamin=${bbox.la0}&lomin=${bbox.lo0}&lamax=${bbox.la1}&lomax=${bbox.lo1}`, { headers });
-          if (!r.ok) { problems.push(`opensky: HTTP ${r.status}`); rest(i, 600); continue; }
-          ac = fromOpenSky((await r.json()).states);
-        } else {
-          const r = await fetch(FEEDS[i](la, lo, nm), { headers: { 'User-Agent': 'sky-overhead display (personal)' } });
-          if (!r.ok) { problems.push(`feed ${i}: HTTP ${r.status}`); rest(i, r.status === 403 ? 3600 : 120); continue; }
-          const j = await r.json();
-          ac = j.ac || j.aircraft || [];
-        }
-        const fresh = { ac, feed: i, problems, at: Date.now() };
-        ctx.waitUntil(cache.put(key, new Response(JSON.stringify(fresh), { headers: { 'Cache-Control': 'max-age=300' } })));
-        return send(fresh);
-      } catch (e) { problems.push(`feed ${i}: ${e.message}`); rest(i, 600); }
+        const answer = { ac: await s.load(env, la, lo, nm), source: s.name, daily: s.daily, at: Date.now(), problems };
+        ctx.waitUntil(remember(key, answer, KEEP));
+        return send(answer);
+      } catch (e) {
+        problems.push(`${s.name}: ${e.message}`);
+        // Leave a source that refused alone for a while: that saves its allowance and keeps every answer quick.
+        const seconds = e.status === 429 ? Math.min(Math.max(e.retry, 60), 1800) : e.status === 401 || e.status === 403 ? 1800 : 300;
+        await remember(restKey, e.message, seconds * 1000);
+      }
     }
-    if (saved) return send(saved, { problems });
-    return new Response(JSON.stringify({ error: 'All flight feeds are unavailable', problems }), { status: 502, headers: { ...cors, 'Content-Type': 'application/json' } });
+    if (saved) return send({ ...saved, problems });
+    return reply({ error: 'All flight feeds are unavailable', problems }, 502);
   },
 };
