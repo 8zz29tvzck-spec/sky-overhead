@@ -39,8 +39,8 @@
 
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: max(11px, calc(var(--k) * .016)); color: var(--ink-2); font-weight: 500; }
   #place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #tabs { display: flex; gap: 6px; margin-right: 8px; }
-  button { font: 600 13px/1.2 inherit; font-family: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 13px; cursor: pointer; touch-action: manipulation; }
+  #tabs { display: flex; gap: 5px; margin-right: 8px; }
+  button { font: 600 13px/1.2 inherit; font-family: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; cursor: pointer; touch-action: manipulation; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   #tabs button { position: relative; }
   #tabs button::after { content: ""; position: absolute; inset: -7px -3px; }   /* larger touch area */
@@ -141,6 +141,14 @@
   .cols li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .cols ul { list-style: none; margin: 0; padding: 0; }
   .cols li span { color: var(--ink-2); white-space: nowrap; }
+  .boardHead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .boardHead p { margin-left: auto; font-size: 12px; text-align: right; }
+  .brow { display: flex; align-items: center; gap: 12px; padding: 5px 0; }
+  .brow .flap { --fs: clamp(16px, calc(var(--k) * .025), 24px); flex: none; }
+  .bst { flex: 1; overflow: hidden; white-space: nowrap; font-size: 13px; }
+  .bst b, .bst i { display: block; overflow: hidden; text-overflow: ellipsis; font-style: normal; }
+  .bst b.soon { color: var(--ok); }
+  .bst i { font-size: 12px; color: var(--ink-2); }
   #ask { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; text-align: center; }
   #ask h1 { font-size: calc(var(--k) * .042); letter-spacing: -.02em; margin: 0 0 4px; }
   #ask div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: min(100%, 560px); }
@@ -170,6 +178,7 @@
   <header><div id="place">The sky above you</div><div id="status">
     <nav id="tabs" aria-label="Views">
       <button type="button" data-view="radar" aria-pressed="false">Radar</button>
+      <button type="button" data-view="board" aria-pressed="false">Board</button>
       <button type="button" data-view="log" aria-pressed="false">Log</button>
       <button type="button" data-view="settings" aria-pressed="false">Settings</button>
     </nav><span id="dot"></span><span id="state">Connecting</span><span>·</span><span id="clock"></span></div></header>
@@ -277,16 +286,22 @@ function flap(el, text, len) {
 
 /* ---------- Lookups (adsbdb, free, no key): route by callsign, owner and type by transponder id ---------- */
 const lookups = new Map();   // key -> value, or undefined while loading
+const queue = [];
+let busy = 0, redraw = 0;
 function lookup(key, url, pick) {
-  if (!lookups.has(key)) {
-    lookups.set(key, undefined);
+  if (!lookups.has(key)) { lookups.set(key, undefined); queue.push([key, url, pick]); pump(); }
+  return lookups.get(key);
+}
+function pump() {   // four at a time, so a full board doesn't flood the service
+  while (busy < 4 && queue.length) {
+    const [key, url, pick] = queue.shift();
+    busy++;
     fetch(url).then(async r => {
       if (!r.ok && r.status !== 404) throw new Error(r.status);
       lookups.set(key, r.ok ? pick((await r.json())?.response) : null);
-      draw(true);
-    }).catch(() => setTimeout(() => lookups.delete(key), 60e3));   // try again later
+      clearTimeout(redraw); redraw = setTimeout(() => draw(true), 60);
+    }).catch(() => setTimeout(() => lookups.delete(key), 60e3)).finally(() => { busy--; pump(); });   // failed: try again later
   }
-  return lookups.get(key);
 }
 const airport = a => a ? { code: a.iata_code || '', city: a.municipality || a.name || '', lat: a.latitude, lon: a.longitude } : null;
 const isFlight = cs => /^[A-Z]{3}\d/.test(cs || '');
@@ -385,15 +400,16 @@ function take(list, now) {
     if (old && old.lat === a.lat && old.lon === a.lon && old.altFt === a.alt_baro) continue;   // same reading again (the relay caches)
     const trail = old?.trail || [];
     trail.push([a.lat, a.lon]); if (trail.length > 12) trail.shift();
-    tracks.set(a.hex, {
+    tracks.set(a.hex, sample(a, now, trail));
+  }
+  for (const hex of tracks.keys()) if (!seen.has(hex)) tracks.delete(hex);
+}
+const sample = (a, now, trail) => ({
       hex: a.hex, callsign: (a.flight || '').trim(), type: a.t || '', reg: a.r || '', cat: a.category || '',
       altFt: a.alt_baro, climb: a.baro_rate ?? a.geom_rate ?? 0, kt: a.gs ?? 0, hdg: a.track ?? a.true_heading ?? 0,
       lat: a.lat, lon: a.lon, t: now - Math.min(a.seen_pos || 0, 60) * 1000, trail,
       squawk: a.squawk || '', emergency: a.emergency || '', military: !!(a.dbFlags & 1), route: a.route, owner: a.owner,
-    });
-  }
-  for (const hex of tracks.keys()) if (!seen.has(hex)) tracks.delete(hex);
-}
+});
 
 /* Where a plane is now: its last reading carried forward along its heading. */
 function now(s, at) {
@@ -534,6 +550,7 @@ function draw(force) {
   if (!force && Date.now() < holdUntil) return;
   const p = choose();
   if (view === 'radar') drawRadar(p);
+  if (view === 'board') drawBoard();
   if (view !== 'main') { shown = p?.hex || null; topKey = ''; setStatus(); return; }
   if (!p) { shown = null; topKey = ''; if (hasLoc()) showNothing(); else showEmpty('Finding you', 'Tap Allow if your phone asks to share your location.'); setStatus(); return; }
   const flipTiles = force || p.hex !== shown || Date.now() - slow > 2900;
@@ -623,12 +640,13 @@ function open(v) {
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
   $('panel').innerHTML = ''; $('panel').scrollTop = 0;
   if (v === 'log') drawLog();
+  if (v === 'board') pollWide();
   if (v === 'settings') drawSettings();
   if (v === 'ask') drawAsk();
   draw(true);
 }
 let closeTimer = 0;
-function idle() { clearTimeout(closeTimer); closeTimer = setTimeout(() => { if (view !== 'main' && view !== 'ask' && document.activeElement?.id !== 'addrInput') open('main'); }, 120e3); }   // a wall frame goes back to the display by itself
+function idle() { clearTimeout(closeTimer); closeTimer = setTimeout(() => { if (view !== 'main' && view !== 'ask' && document.activeElement?.id !== 'addrInput') open('main'); }, view === 'board' ? 900e3 : 120e3); }   // a wall frame goes back to the display by itself
 
 function drawRadar() {
   if (!$('panel').firstChild) $('panel').innerHTML = '<div class="split"><div id="big"></div><div class="rows" id="rows"></div></div>';
@@ -698,6 +716,75 @@ function drawLog() {
     <div class="cols">${ul('Airlines today', top(today, x => x.a, 6))}${ul('Aircraft today', top(today, x => typeName(x.t), 6))}
     ${ul('Regular visitors', all.filter(x => x.n > 1).sort((a, b) => b.n - a.n).slice(0, 6).map(x => [[x.r, x.a || typeName(x.t)].filter(Boolean).join(', '), x.n + ' days']))}</div>`;
   nums.forEach(([, n], i) => flap($('n' + i), String(n)));
+}
+
+/* ---------- Board: arrivals and departures at the airports around here, from a wider search made only while it is open ---------- */
+const WIDE_NM = 150, NEAR_KM = 70;
+let wide = [], wideAt = 0, wideTry = 0, wideFor = '', boardTab = 'in';
+async function pollWide() {
+  if (!hasLoc() || document.hidden) return;
+  if (CFG.demo) { if (!wide.length) { wide = demoBoard().map(a => sample(a, Date.now(), [])); wideAt = Date.now(); draw(true); } return; }
+  const here = CFG.lat.toFixed(1) + CFG.lon.toFixed(1);
+  if (Date.now() - wideTry < (here === wideFor ? 60e3 : 3e3)) return;
+  if (here !== wideFor) { wide = []; wideAt = 0; }
+  wideTry = Date.now(); wideFor = here;
+  try {
+    const j = await askFeed(`${relay}/?lat=${CFG.lat.toFixed(1)}&lon=${CFG.lon.toFixed(1)}&nm=${WIDE_NM}`, 25e3), t = Date.now() - (j.age || 0) * 1000;
+    wide = j.ac.filter(a => a.hex && a.lat != null && typeof a.alt_baro === 'number' && a.alt_baro > 200 && isFlight((a.flight || '').trim())).map(a => sample(a, t, []));
+    wideAt = t;
+  } catch (e) { console.warn(e); }
+  draw(true);
+}
+/* Minutes to landing: present speed until the last 60 km, then a typical approach. */
+function landingIn(km, kt) { const v = Math.max(kt * 1.852, 260); return km > 60 ? (km - 60) / v * 60 + 11 : km / Math.min(v, 420) * 60 * 1.15 + 1; }
+const clockAt = t => new Date(t).toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: CFG.tz });
+function boardRows() {
+  const t = Date.now(), near = a => a && Number.isFinite(a.lat) && distKm(CFG.lat, CFG.lon, a.lat, a.lon) < NEAR_KM, rows = [];
+  if (t - wideAt > 300e3) return { rows, loading: false };
+  let loading = false;
+  for (const w of wide) {
+    const raw = getRoute(w); if (raw === undefined) loading = true;
+    const p = now(w, t), r = checkRoute(raw, p); if (!r) continue;
+    const base = { hex: p.hex, flight: raw.flightNo || p.callsign, airline: raw.airline || '', type: typeName(p.type) };
+    if (boardTab === 'in' && near(r.to)) {
+      const km = distKm(p.lat, p.lon, r.to.lat, r.to.lon), min = landingIn(km, p.kt);
+      const off = Math.abs((bearing(p.lat, p.lon, r.to.lat, r.to.lon) - p.hdg + 540) % 360 - 180);
+      if (km > 120 && off > 100) continue;   // heading away
+      rows.push({ ...base, sort: min, time: clockAt(t + min * 60e3), city: r.from?.city || 'Not known', status: min < 5 ? 'Landing' : min < 14 ? 'On approach' : fmt(km * U().dstK) + ' ' + U().dst.toLowerCase() + ' away', soon: min < 5 });
+    }
+    if (boardTab === 'out' && near(r.from)) {
+      const km = distKm(p.lat, p.lon, r.from.lat, r.from.lon), min = km / Math.max(p.kt * 1.852 * .8, 260) * 60;
+      rows.push({ ...base, sort: min, time: clockAt(t - min * 60e3), city: r.to?.city || 'Not known', status: min < 4 ? 'Just left' : p.climb > 300 ? 'Climbing' : fmt(km * U().dstK) + ' ' + U().dst.toLowerCase() + ' away', soon: min < 4 });
+    }
+  }
+  return { rows: rows.sort((a, b) => a.sort - b.sort).slice(0, 20), loading };
+}
+function drawBoard() {
+  if (!$('boardRows')) $('panel').innerHTML = `<div class="boardHead"><button type="button" data-tab="in">Arrivals</button><button type="button" data-tab="out">Departures</button><p>Times are estimates from where each plane is now.</p></div><div id="boardRows"></div>`;
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === boardTab)));
+  const { rows, loading } = boardRows(), el = $('boardRows');
+  if (!rows.length) {
+    const text = loading || !wideAt && Date.now() - wideTry < 27e3 ? 'Looking for flights…' : Date.now() - wideAt > 300e3 ? 'The board needs live data, which isn’t available right now. It keeps trying.' : `No ${boardTab === 'in' ? 'arrivals' : 'departures'} in the air near here right now.`;
+    if (el.textContent !== text) el.innerHTML = `<p>${text}</p>`;
+    return;
+  }
+  if (el.querySelector('p')) el.innerHTML = '';
+  while (el.children.length > rows.length) el.lastChild.remove();
+  while (el.children.length < rows.length) el.insertAdjacentHTML('beforeend', '<div class="brow"><span class="flap"></span><span class="flap"></span><span class="flap"></span><span class="bst"><b></b><i></i></span></div>');
+  rows.forEach((r, i) => {
+    const [a, b, c, d] = el.children[i].children;
+    flap(a, r.time, 5); flap(b, r.flight.slice(0, 6), 6); flap(c, plain(r.city).slice(0, 12), 12);
+    d.firstChild.textContent = r.status; d.firstChild.className = r.soon ? 'soon' : ''; d.lastChild.textContent = [r.airline, r.type].filter(Boolean).join(', ');
+  });
+}
+const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');   // flap tiles have no accents
+function demoBoard() {
+  const at = (cs, no, airline, t, from, to, km, brg, alt, rate, gs) => {
+    const home = ap('SYD'), la = home.lat + km * Math.cos(toRad(brg)) / 111.32, lo = home.lon + km * Math.sin(toRad(brg)) / (111.32 * Math.cos(toRad(home.lat)));
+    return { hex: 'b' + cs, flight: cs, t, alt_baro: alt, baro_rate: rate, gs, track: to === 'SYD' ? (brg + 180) % 360 : brg, lat: la, lon: lo, route: { airline, flightNo: no, from: ap(from), to: ap(to) } };
+  };
+  return [at('QFA2', 'QF2', 'Qantas', 'A388', 'LHR', 'SYD', 24, 340, 3800, -800, 180), at('QFA420', 'QF420', 'Qantas', 'B738', 'MEL', 'SYD', 95, 220, 14000, -1500, 330), at('ANZ103', 'NZ103', 'Air New Zealand', 'A21N', 'AKL', 'SYD', 180, 100, 31000, -900, 420), at('VOZ833', 'VA833', 'Virgin Australia', 'B38M', 'MEL', 'SYD', 250, 222, 37000, 0, 440),
+    at('VOZ816', 'VA816', 'Virgin Australia', 'B738', 'SYD', 'MEL', 14, 210, 5200, 1900, 250), at('QFA143', 'QF143', 'Qantas', 'A332', 'SYD', 'AKL', 120, 110, 29000, 1200, 440)];
 }
 
 function drawSettings() {
@@ -782,6 +869,7 @@ $('app').addEventListener('click', e => {
   const hit = e.target.closest('[data-hex]'), set = e.target.closest('[data-set]');
   if (e.target.closest('#mini')) open('radar');
   else if (hit) { pin = { hex: hit.dataset.hex, until: Date.now() + 300e3 }; shown = pin.hex; open('main'); }
+  else if (e.target.closest('[data-tab]')) { boardTab = e.target.closest('[data-tab]').dataset.tab; $('boardRows').innerHTML = ''; draw(true); }
   else if (set) { SET[set.dataset.set] = set.dataset.v; store.set('sky.settings', SET); updateClock(); drawSettings(); }
   else if (e.target.id === 'useGps') { CFG.place = ''; setPlaceName(''); CFG.lat = CFG.lon = NaN; tracks.clear(); lastOk = 0; locating = true; open('main'); startGps(); }
   else if (e.target.id === 'useHome') { useHome(store.get(HOME_KEY, null)); open('main'); }
@@ -817,7 +905,7 @@ if (!fixedPlace) {
   let back = null; try { back = JSON.parse(sessionStorage.getItem('sky.back')); sessionStorage.removeItem('sky.back'); } catch {}
   if (back?.gps) startGps(); else if (Number.isFinite(back?.lat)) useHome(back); else open('ask');
 }
-poll(); setInterval(() => { poll(); draw(); }, 1000);
+poll(); setInterval(() => { poll(); if (view === 'board') pollWide(); draw(); }, 1000);
 keepAwake();
 
 /* A wall frame stays open for weeks, so load new versions of this page by itself. */
