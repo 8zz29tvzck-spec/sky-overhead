@@ -111,6 +111,7 @@
   .radar circle, .radar line { fill: none; stroke: var(--line); vector-effect: non-scaling-stroke; }
   .radar .me { fill: var(--ink); stroke: none; }
   .radar text { fill: var(--ink-2); font-size: 7px; font-weight: 600; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 2.5px; }
+  .radar .ground { fill: var(--shade); }
   .radar .ap rect { fill: var(--warn); }
   .radar .ap text { text-anchor: start; fill: var(--warn); }
   .radar .p path { fill: var(--ink-2); }
@@ -612,11 +613,38 @@ const planeSVG = (type, c) => `<svg viewBox="0 0 660 200" aria-hidden="true">${S
 
 
 const PLANE = 'M0-9 2-3 9 3v2L2 3 1.4 7 4 9v1L0 9-4 10V9l2.6-2L-2 3-9 5V3l7-6Z';
+/* Land behind the radar. Only Australia, New Zealand and nearby islands have a coastline detailed enough, so it's loaded only there. */
+let coast = null;
+const coastPaths = new Map();
+function landPath(R) {
+  if (!(CFG.lon > 112 && CFG.lon < 179 && CFG.lat > -48 && CFG.lat < -9)) return '';
+  if (coast === null) {
+    coast = false;
+    const el = document.createElement('script'); el.src = 'coast.js'; document.head.append(el);
+    el.onload = () => { coast = window.COAST.map(t => { const n = t.match(/-?\d+/g), out = []; let x = 0, y = 0; for (let i = 0; i < n.length; i += 2) { x += +n[i]; y += +n[i + 1]; out.push([y / 200, x / 200]); } return out; }); draw(true); };
+    el.onerror = () => { el.remove(); setTimeout(() => { coast = null; }, 60e3); };
+  }
+  if (!coast) return '';
+  const key = [CFG.lat.toFixed(3), CFG.lon.toFixed(3), R].join();
+  if (!coastPaths.has(key)) {
+    if (coastPaths.size > 12) coastPaths.clear();
+    const k = 100 / R, reach = 3 * R / 111; let d = '';
+    for (const ring of coast) {
+      if (!ring.some(([a, b]) => Math.abs(a - CFG.lat) < reach && Math.abs(b - CFG.lon) < reach * 1.5) && ring.length < 1000) continue;
+      // Every point close by, and only a few of those far away, which are off the picture.
+      const pts = ring.filter(([a, b], i) => i % 60 === 0 || Math.abs(a - CFG.lat) < reach && Math.abs(b - CFG.lon) < reach * 1.5);
+      d += 'M' + pts.map(([a, b]) => { const km = distKm(CFG.lat, CFG.lon, a, b), g = toRad(bearing(CFG.lat, CFG.lon, a, b)); return `${(km * k * Math.sin(g)).toFixed(1)} ${(-km * k * Math.cos(g)).toFixed(1)}`; }).join('L') + 'Z';
+    }
+    coastPaths.set(key, d);
+  }
+  return coastPaths.get(key);
+}
 const RANGES = { near: 0, mid: 30, far: 50 };   // nautical miles; 0 is the display's own range
 function radarSVG(big) {
   const R = (big ? RANGES[SET.range] || CFG.radiusNm : CFG.radiusNm) * 1.852, k = 100 / R, step = R > 80 ? 30 : R > 40 ? 20 : R > 12 ? 10 : 5;
   const xy = (km, brg) => [km * k * Math.sin(toRad(brg)), -km * k * Math.cos(toRad(brg))];
-  let out = '<circle r="100"/>';
+  const ground = hasLoc() ? landPath(R) : '', clip = big ? 'rb' : 'rs';
+  let out = (ground ? `<clipPath id="${clip}"><circle r="100"/></clipPath><path class="ground" clip-path="url(#${clip})" d="${ground}"/>` : '') + '<circle r="100"/>';
   for (let r = step; r < R * .95; r += step) out += `<circle r="${r * k}"/>` + (big ? `<text x="0" y="${r * k - 2}">${dist(r)}</text>` : '');
   out += '<line x1="0" y1="-100" x2="0" y2="100"/><line x1="-100" y1="0" x2="100" y2="0"/>' + `<text x="0" y="${big ? -103 : -80}">N</text><circle class="me" r="${big ? 2.5 : 5}"/>`;
   if (big) for (const a of fields.values()) {
@@ -1093,6 +1121,13 @@ function showAlert(p, c, coming) {
   const a = alertText(p, c, coming);
   banner(`${a.what}${a.flight ? ' ' + a.flight : ''}`, [a.from && a.to && `${a.from} to ${a.to}`, a.where].filter(Boolean).join('. '), `data-hex="${esc(p.hex)}"${WATCH.emergency[1](p) ? ' class="bad"' : ''}`, `${a.what}. ${a.from && a.to ? `${a.from} to ${a.to}. ` : ''}${a.where}.`);
 }
+/* Shown once on each device, when the first plane appears. */
+function tip() {
+  if (CFG.demo || fixedPlace || alertUntil || view !== 'main' || !shown || store.get('sky.tips', 0) >= 1) return;
+  store.set('sky.tips', 1);
+  $('alert').innerHTML = '<button type="button" data-tip="1"><b>Tap the plane for its details</b>Find names the planes when you point your phone at the sky. Board has arrivals, and can follow any flight.</button>';
+  $('alert').hidden = false; alertUntil = Date.now() + 15e3;
+}
 function banner(title, text, attrs, spoken = `${title}. ${text}.`) {
   $('alert').innerHTML = `<button type="button" ${attrs}><b>${esc(title)}</b>${esc(text)}</button>`;
   $('alert').hidden = false; alertUntil = Date.now() + 20e3;
@@ -1390,6 +1425,7 @@ $('app').addEventListener('click', e => {
   if (e.target.closest('#mini')) open('radar');
   else if (view === 'main' && shown && e.target.closest('#pic, #flight')) { infoHex = shown; open('info'); }
   else if (e.target.dataset.share) shareFlight(e.target.dataset.share, e.target);
+  else if (e.target.closest('[data-tip]')) { $('alert').hidden = true; alertUntil = 0; }
   else if (e.target.dataset.close) open('main');
   else if (e.target.dataset.watchreg) {
     const w = e.target.dataset.watchreg, on = SET.words.some(x => x.toLowerCase() === w.toLowerCase());
@@ -1453,7 +1489,7 @@ if (!fixedPlace) {
   if (back?.gps) startGps(); else if (Number.isFinite(back?.lat)) useHome(back); else if (!q.has('follow')) open('ask');
 }
 if (q.has('follow')) { boardTab = 'follow'; open('board'); addFollow(q.get('follow')).then(bad => { if (bad && $('followMsg')) $('followMsg').textContent = bad; }); }
-poll(); setInterval(() => { poll(); if (view === 'board') pollWide(); pollFollow(); pollWeather(); draw(); checkAlerts(); }, 1000);
+poll(); setInterval(() => { poll(); if (view === 'board') pollWide(); pollFollow(); pollWeather(); draw(); checkAlerts(); tip(); }, 1000);
 keepAwake();
 
 /* A wall frame stays open for weeks, so load new versions of this page by itself. */
@@ -1461,7 +1497,7 @@ let version = null;
 async function checkVersion() {
   if (CFG.demo || document.hidden || view !== 'main') return;
   try {
-    const tags = await Promise.all(['./', 'liveries.js', 'world.js'].map(async u => { const r = await fetch(u, { method: 'HEAD', cache: 'no-cache' }); return r.ok ? r.headers.get('ETag') : null; }));
+    const tags = await Promise.all(['./', 'liveries.js', 'world.js', 'coast.js'].map(async u => { const r = await fetch(u, { method: 'HEAD', cache: 'no-cache' }); return r.ok ? r.headers.get('ETag') : null; }));
     if (tags.some(t => !t)) return;
     const v = tags.join();
     if (version && v !== version) {
