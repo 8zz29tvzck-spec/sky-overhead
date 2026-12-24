@@ -167,6 +167,13 @@
   #alert button { display: block; text-align: left; border: 0; border-radius: 14px; padding: 12px 20px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 400; line-height: 1.35; box-shadow: 0 6px 24px rgb(0 0 0 / .28); }
   #alert button.bad { background: var(--bad); color: #fff; }
   #alert b { display: block; font-size: 16px; }
+  .info { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 28px; }
+  .info > div > svg { display: block; width: 100%; max-height: 32vh; margin-bottom: 8px; }
+  .info > div > b { display: block; margin-bottom: 12px; font-size: 15px; }
+  .info dl { margin: 0; }
+  .info dl div { display: grid; grid-template-columns: 7.6em minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .info dt { color: var(--ink-2); } .info dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #app[data-view=main] #pic:not(:has(#notice)), #flight { cursor: pointer; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .set form.word { flex: 1 1 260px; }
   .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 18px; margin: 0 0 18px; }
@@ -616,6 +623,7 @@ function draw(force) {
   const p = choose();
   if (view === 'radar') drawRadar(p);
   if (view === 'board') drawBoard();
+  if (view === 'info') drawInfo();
   if (view !== 'main') { shown = p?.hex || null; topKey = ''; setStatus(); return; }
   if (!p) { shown = null; topKey = ''; if (hasLoc()) showNothing(); else showEmpty('Finding you', 'Tap Allow if your phone asks to share your location.'); setStatus(); return; }
   const flipTiles = force || p.hex !== shown || Date.now() - slow > 2900;
@@ -1043,6 +1051,36 @@ function say(text) {
   const u = new SpeechSynthesisUtterance(text); u.lang = 'en-AU'; speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 
+/* ---------- Details: tap the plane or its flight number ---------- */
+/* Typical passenger seats, length and wingspan (rotor for helicopters) in metres, range in km, year it entered service. All approximate. */
+const FACTS = {
+  A388:['480 to 550', 72.7, 79.8, 14800, 2007], A359:['300 to 350', 66.8, 64.8, 15000, 2015], A35K:['350 to 410', 73.8, 64.8, 16100, 2018], A332:['220 to 270', 58.8, 60.3, 13400, 1998], A333:['270 to 330', 63.7, 60.3, 11700, 1994], A339:['260 to 330', 63.7, 64, 13300, 2018],
+  A319:['120 to 150', 33.8, 35.8, 6900, 1996], A320:['150 to 180', 37.6, 35.8, 6200, 1988], A321:['180 to 220', 44.5, 35.8, 5900, 1994], A20N:['165 to 190', 37.6, 35.8, 6300, 2016], A21N:['180 to 240', 44.5, 35.8, 7400, 2017], BCS1:['100 to 130', 35, 35.1, 6300, 2016], BCS3:['120 to 160', 38.7, 35.1, 6300, 2016],
+  B712:['100 to 125', 37.8, 28.4, 2600, 1999], B737:['120 to 150', 33.6, 35.8, 5600, 1998], B738:['160 to 189', 39.5, 35.8, 5400, 1998], B38M:['165 to 200', 39.5, 35.9, 6500, 2017], B744:['350 to 420', 70.7, 64.4, 13400, 1989], B748:['360 to 470', 76.3, 68.4, 14300, 2012], B763:['210 to 270', 54.9, 47.6, 11000, 1986],
+  B772:['280 to 370', 63.7, 60.9, 13000, 1995], B77L:['280 to 320', 63.7, 64.8, 15800, 2006], B77W:['300 to 400', 73.9, 64.8, 13600, 2004], B788:['210 to 335', 56.7, 60.1, 13500, 2011], B789:['235 to 300', 62.8, 60.1, 14000, 2014], B78X:['300 to 340', 68.3, 60.1, 11800, 2018], E190:['95 to 115', 36.2, 28.7, 4500, 2005], F100:['95 to 110', 35.5, 28.1, 3000, 1988],
+  DH8C:['50 to 56', 25.7, 27.4, 1700, 1989], DH8D:['70 to 78', 32.8, 28.4, 2000, 2000], AT76:['65 to 78', 27.2, 27.1, 1400, 2011], SF34:['30 to 36', 19.7, 21.4, 1700, 1984], PC12:['up to 9', 14.4, 16.3, 3300, 1994], BE20:['up to 9', 13.3, 16.6, 3300, 1974], B350:['up to 11', 14.2, 17.7, 3300, 1990],
+  C172:['4, with the pilot', 8.3, 11, 1200, 1956], SR22:['4 or 5, with the pilot', 7.9, 11.7, 1900, 2001], A139:['up to 15', 16.7, 13.8, 1000, 2003], R44:['4, with the pilot', 11.7, 10.1, 550, 1993], C17:['', 53, 51.8, 4500, 1995], C30J:['', 29.8, 40.4, 3300, 1999], P8:['', 39.5, 37.6, 7500, 2013],
+};
+const LANDS = [['VH', 'Australia'], ['ZK', 'New Zealand'], ['N', 'United States'], ['G', 'United Kingdom'], ['9V', 'Singapore'], ['9M', 'Malaysia'], ['A6', 'United Arab Emirates'], ['A7', 'Qatar'], ['JA', 'Japan'], ['HL', 'South Korea'], ['PK', 'Indonesia'], ['HS', 'Thailand'], ['VN', 'Vietnam'], ['RP', 'Philippines'], ['VT', 'India'], ['DQ', 'Fiji'], ['P2', 'Papua New Guinea'], ['C', 'Canada'], ['D', 'Germany'], ['F', 'France'], ['4R', 'Sri Lanka'], ['TC', 'Turkey'], ['CC', 'Chile'], ['YJ', 'Vanuatu']];
+const landOf = reg => !reg ? '' : /^B-(H|K|L)/.test(reg) ? 'Hong Kong' : /^B-\d{5}$/.test(reg) ? 'Taiwan' : /^B-/.test(reg) ? 'China' : /^N\d/.test(reg) ? 'United States' : LANDS.find(([p]) => p !== 'N' && reg.startsWith(p + '-'))?.[1] || '';
+let infoHex = '';
+function drawInfo() {
+  const s = tracks.get(infoHex); if (!s) { if (!$('panel').firstChild) open('main'); return; }   // keep the page up if the plane goes out of range while it's being read
+  const p = now(s, Date.now()), raw = getRoute(p), route = checkRoute(raw, p), own = getOwner(p), type = p.type || own?.type || '', reg = p.reg || own?.reg || '', icao = isFlight(p.callsign) ? p.callsign.slice(0, 3) : '', airline = airlineOf(p), f = FACTS[type], seen = LOG.data.planes[p.hex];
+  const m = v => SET.units === 'allmetric' || SET.units === 'metric' ? `${v} m` : `${Math.round(v * 3.2808)} ft`, rows = [
+    ['Route', route?.from && route?.to ? `${route.from.city} to ${route.to.city}${Number.isFinite(route.from.lat) && Number.isFinite(route.to.lat) ? ', ' + dist(distKm(route.from.lat, route.from.lon, route.to.lat, route.to.lon)) : ''}` : ''],
+    ['Registration', [reg, landOf(reg)].filter(Boolean).join(', ')], ['Registered to', own?.owner && own.owner !== airline ? own.owner : ''],
+    ['Right now', `${fmt(Math.round(p.altFt * U().altK / 100) * 100)} ${U().alt.toLowerCase()}, ${fmt(Math.round(p.kt * U().spdK))} ${U().spd.toLowerCase()}, heading ${WORDS[point(p.hdg)]}`],
+    ['Seats', f?.[0]], ['Size', f && `${m(f[1])} long, ${m(f[2])} ${familyOf(type) === 'heli' ? 'rotor' : 'wingspan'}`], ['Range', f && `about ${dist(f[3])}`], ['In service since', f?.[4]],
+    ['Seen here', seen?.n ? `${seen.n === 1 ? 'today for the first time' : `on ${seen.n} days`}${seen.km != null ? `, closest ${dist(seen.km)}` : ''}` : ''],
+  ].filter(x => x[1]);
+  const watched = reg && SET.words.some(w => w.toLowerCase() === reg.toLowerCase());
+  const html = `<div class="info"><div>${picture(type, icao, airline, reg)}<b>${esc([airline, typeName(type)].filter(Boolean).join(', ') || 'Unknown aircraft')}</b><div class="chips">${isFlight(p.callsign) ? `<button type="button" data-follow="${esc(p.callsign)}">Follow ${esc(label(p))}</button>` : ''}${reg ? `<button type="button" data-watchreg="${esc(reg)}" aria-pressed="${!!watched}">${watched ? 'Alert is on for' : 'Alert me to'} ${esc(reg)}</button>` : ''}<button type="button" data-close="1">Close</button></div></div>
+    <dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl></div>`;
+  const key = html.replace(/(id="|#)[a-z]+\d+\w*/g, '');   // drawings get new ids every time
+  if ($('panel').dataset.k !== key || !$('panel').firstChild) { const at = $('panel').scrollTop; $('panel').dataset.k = key; $('panel').innerHTML = html; $('panel').scrollTop = at; }
+}
+
 function drawSettings() {
   const opts = (key, list) => list.map(([v, t]) => `<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${SET[key] === v}">${t}</button>`).join('');
   $('panel').innerHTML = `
@@ -1257,10 +1295,17 @@ $('tabs').addEventListener('click', e => { const v = e.target.closest('button')?
 $('app').addEventListener('click', e => {
   const hit = e.target.closest('[data-hex]'), set = e.target.closest('[data-set]');
   if (e.target.closest('#mini')) open('radar');
+  else if (view === 'main' && shown && e.target.closest('#pic, #flight')) { infoHex = shown; open('info'); }
+  else if (e.target.dataset.close) open('main');
+  else if (e.target.dataset.watchreg) {
+    const w = e.target.dataset.watchreg, on = SET.words.some(x => x.toLowerCase() === w.toLowerCase());
+    SET.words = on ? SET.words.filter(x => x.toLowerCase() !== w.toLowerCase()) : [...SET.words, w].slice(-20); if (!on && SET.alerts === 'off') SET.alerts = 'quiet';
+    alerted.set(infoHex, Date.now()); store.set('sky.settings', SET); draw(true);
+  }
   else if (hit) { pin = { hex: hit.dataset.hex, until: Date.now() + 300e3 }; shown = pin.hex; $('alert').hidden = true; open('main'); }
   else if (e.target.dataset.range) { SET.range = e.target.dataset.range; store.set('sky.settings', SET); $('rows').innerHTML = ''; $('rows').dataset.h = ''; draw(true); }
   else if (e.target.closest('[data-goto]')) { boardTab = 'follow'; $('alert').hidden = true; open('board'); }
-  else if (e.target.closest('[data-follow]')) { addFollow(e.target.closest('[data-follow]').dataset.follow); boardTab = 'follow'; $('boardRows').innerHTML = ''; draw(true); }
+  else if (e.target.closest('[data-follow]')) { addFollow(e.target.closest('[data-follow]').dataset.follow); boardTab = 'follow'; if (view === 'board') { $('boardRows').innerHTML = ''; draw(true); } else open('board'); }
   else if (e.target.dataset.unfollow) { follows = follows.filter(f => f.cs !== e.target.dataset.unfollow); saveFollows(); $('trips').innerHTML = ''; $('trips').dataset.k = ''; draw(true); }
   else if (e.target.closest('[data-tab]')) { boardTab = e.target.closest('[data-tab]').dataset.tab; $('boardRows').innerHTML = ''; pollFollow(); draw(true); }
   else if (set) { SET[set.dataset.set] = set.dataset.v; store.set('sky.settings', SET); updateClock(); drawSettings(); if (set.dataset.set === 'alerts') { wakeSound(); if (SET.alerts === 'chime' || SET.alerts === 'speak') chime(); if (SET.alerts === 'speak') setTimeout(() => say('Alerts are on.'), 900); } }
