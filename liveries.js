@@ -144,6 +144,10 @@
     biz: { L: 680, D: 76, eng: 'rear', ed: .4, nose: 'pointed', tip: 'up', ttail: true, fin: 2.0, wp: .42, doors: [], narrow: true, small: true },
     dh8: { L: 820, D: 78, eng: 'prop', wing: 'high', nose: 'pointed', tip: 'none', ttail: true, fin: 2.5, wp: .4, doors: [.84], narrow: true },
     atr: { L: 780, D: 80, eng: 'prop', wing: 'high', nose: 'airbus', tip: 'none', ttail: true, fin: 2.3, wp: .4, doors: [.84], narrow: true },
+    kingair: { L: 760, D: 100, winScale: 1.5, noFrontDoor: true, eng: 'prop', wing: 'low', nose: 'pointed', tip: 'none', ttail: true, fin: 1.75, wp: .38, doors: [], narrow: true, winStep: 3.2, winTo: .58 },
+    b1900: { L: 800, D: 90, winScale: 1.3, noFrontDoor: true, eng: 'prop', wing: 'low', nose: 'pointed', tip: 'none', ttail: true, fin: 2.2, wp: .38, doors: [.7], narrow: true, winStep: 2.4, winTo: .66 },
+    metro: { L: 820, D: 78, winScale: 1.3, noFrontDoor: true, eng: 'prop', wing: 'low', nose: 'pointed', tip: 'none', fin: 2.3, wp: .4, doors: [.72], narrow: true, winStep: 2.4, winTo: .66 },
+    otter: { L: 760, D: 86, winScale: 1.5, noFrontDoor: true, eng: 'prop', wing: 'high', nose: 'airbus', tip: 'none', fin: 2.2, wp: .36, doors: [.66], narrow: true, winStep: 2.6, winTo: .6 },
     saab: { L: 700, D: 80, eng: 'prop', wing: 'low', nose: 'pointed', tip: 'none', fin: 2.3, wp: .36, doors: [.8], narrow: true },
     e190: { L: 760, D: 86, eng: 2, ed: .5, nose: 'pointed', tip: 'up', fin: 2.0, wp: .4, doors: [.86], narrow: true },
   };
@@ -159,7 +163,7 @@
     B735: 'b737', B736: 'b737', B737: 'b737', B738: 'b737', B739: 'b737', B37M: 'b38m', B38M: 'b38m', B39M: 'b38m', B3XM: 'b38m',
     B712: 'b717', MD82: 'b717', MD83: 'b717', MD88: 'b717', F100: 'b717', F70: 'b717',
     DH8A: 'dh8', DH8B: 'dh8', DH8C: 'dh8', DH8D: 'dh8', AT43: 'atr', AT45: 'atr', AT46: 'atr', AT72: 'atr', AT75: 'atr', AT76: 'atr',
-    SF34: 'saab', SB20: 'saab', JS41: 'saab', JS32: 'saab', E120: 'saab', SW4: 'saab', B190: 'saab', C130: 'atr', C30J: 'atr', C27J: 'atr',
+    SF34: 'saab', SB20: 'saab', JS41: 'saab', JS32: 'saab', E120: 'saab', SW4: 'metro', B190: 'b1900', BE20: 'kingair', BE30: 'kingair', B350: 'kingair', BE9L: 'kingair', BE9T: 'kingair', BE10: 'kingair', P180: 'kingair', C441: 'kingair', PAY3: 'kingair', DHC6: 'otter', AN28: 'otter', D228: 'metro', C130: 'atr', C30J: 'atr', C27J: 'atr',
     C25A: 'biz', C25B: 'biz', C25C: 'biz', C525: 'biz', C550: 'biz', C560: 'biz', C56X: 'biz', C650: 'biz', C680: 'biz', C68A: 'biz', C700: 'biz', C750: 'biz',
     CL30: 'biz', CL35: 'biz', CL60: 'biz', GLEX: 'biz', GL5T: 'biz', GL7T: 'biz', GLF4: 'biz', GLF5: 'biz', GLF6: 'biz', G280: 'biz', GA6C: 'biz', GA7C: 'biz', GA8C: 'biz',
     E50P: 'biz', E55P: 'biz', E545: 'biz', E550: 'biz', PC24: 'biz', LJ35: 'biz', LJ45: 'biz', LJ60: 'biz', LJ75: 'biz', F2TH: 'biz', F900: 'biz', FA7X: 'biz', FA8X: 'biz', FA50: 'biz', H25B: 'biz', HDJT: 'biz', BE40: 'biz', PRM1: 'biz',
@@ -196,12 +200,12 @@
 
     // Doors and windows
     const doorW = r * .22, doorH = r * .9;
-    const doors = [xN + nl + r * .1, ...a.doors.map(X)];
-    const winW = r * .13, winH = r * .19, step = r * (a.narrow ? .26 : .25);
+    const doors = [...(a.noFrontDoor ? [] : [xN + nl + r * .1]), ...a.doors.map(X)];
+    const winW = r * .13 * (a.winScale || 1), winH = r * .19 * (a.winScale || 1), step = r * (a.narrow ? .26 : .25) * (a.winStep || 1);
     const rows = [];
     const row = (y, x0, x1) => { for (let x = x0; x <= x1; x += step) if (doors.every(dx => x + winW < dx - r * .08 || x > dx + doorW + r * .08)) rows.push([x, y]); };
     if (a.decks === 2) { row(c - r * .64, xN + nl * 1.1, X(.72)); row(c + r * .1, xN + nl + r * .4, X(.76)); }
-    else { row(c - r * .32, xN + nl + r * .4, X(a.eng === 'rear' ? .66 : .76)); if (a.hump) row(top - r * .38, xN + nl * 1.25, X(.29)); }
+    else { row(c - r * .32, xN + nl + r * .4, X(a.winTo || (a.eng === 'rear' ? .66 : .76))); if (a.hump) row(top - r * .38, xN + nl * 1.25, X(.29)); }
     const doorY = a.decks === 2 ? c - r * .12 : c - r * .6;
 
     // Wing (near side, seen a touch from below) and its tip
@@ -480,7 +484,7 @@
     const T = (type || '').toUpperCase();
     if (family === 'heli') return helicopter({ reg, color });
     if (family === 'light' || SINGLE.has(T)) return lightPlane({ reg, color, lowWing: /^(P28|PA28|PA32|PA34|PA44|PA46|BE|SR2|S22|DA4|DA6|PC12|PC21|TBM|RV)/.test(T) });
-    if (family === 'prop') return svg({ icao, type: AF[TYPE[T]] ? T : 'SF34', reg, name, color, wide: false });
+    if (family === 'prop') return svg({ icao, type: AF[TYPE[T]] ? T : 'BE20', reg, name, color, wide: false });
     return '';
   }
 
