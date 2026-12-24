@@ -297,7 +297,7 @@
     let fs = r * (t.length > 14 ? .32 : t.length > 9 ? .37 : .44) * (L.titleFont ? 1.15 : 1);
     fs = Math.min(fs, room / Math.max(1, t.length * .66));
     const ty = F.decks === 2 ? F.c - r * .1 : F.c - r * .5;
-    if (F.decks === 2) fs = Math.min(fs, r * .26);
+    if (F.decks === 2) fs = Math.min(fs, r * .3);
     const title = t ? `<text x="${f1(tx)}" y="${f1(ty)}" font-family="${L.titleFont || 'Helvetica Neue, Arial, sans-serif'}" font-style="${L.titleStyle || 'normal'}" font-weight="${L.titleWeight || 800}" font-size="${f1(fs)}" letter-spacing="${L.titleFont ? 0 : f1(fs * .07)}" fill="${L.titleColor}">${esc(t)}${L.title2 ? `<tspan fill="${L.title2Color || L.titleColor}" font-weight="${L.title2Weight || 400}">${esc(L.title2)}</tspan>` : ''}</text>` : '';
     const sub = L.sub ? `<text x="${f1(tx + t.length * fs * .74 + r * .25)}" y="${f1(ty)}" font-family="Helvetica Neue, Arial, sans-serif" font-size="${f1(r * .17)}" font-style="italic" fill="#39424f">${esc(L.sub)}</text>` : '';
 
@@ -336,7 +336,7 @@
       <g clip-path="url(#${id}f)">${finInner}</g>
       ${F.ttail ? `<path d="${F.stab}" fill="${L.stab || fin}" stroke="${outline}" stroke-width="1"/>` : ''}
       ${rear}
-      ${reg ? `<text x="${f1(F.xN + F.L * .655)}" y="${f1(F.c + r * .14)}" font-family="Helvetica Neue, Arial, sans-serif" font-size="${f1(r * .16)}" fill="#39424f">${esc(reg)}</text>` : ''}
+      ${reg ? `<text x="${f1(F.xN + F.L * .655)}" y="${f1(F.c + r * (F.decks === 2 ? .5 : .14))}" font-family="Helvetica Neue, Arial, sans-serif" font-size="${f1(r * .16)}" fill="#39424f">${esc(reg)}</text>` : ''}
       ${F.highWing ? '' : `<path d="${F.fairing}" fill="${L.belly || '#e6e9ed'}"/>
       <path d="${F.wing}" fill="#d7dce2" stroke="${outline}" stroke-width="1.2"/>`}
       ${F.tip ? `<path d="${F.tip}" fill="${L.tip || '#d7dce2'}" stroke="${outline}" stroke-width="1"/>` : ''}
