@@ -123,6 +123,7 @@
   /* Radar, Log and Settings open over the display, below the header */
   #panel { grid-row: 2 / -1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; font-size: 14px; line-height: 1.4; }
   #app[data-view=main] #panel, #app:not([data-view=main]) > :is(#top, #pic, #stats) { display: none; }
+  #app:not([data-view=find]) #find, #app[data-view=find] #panel { display: none; }
   #panel h2 { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 0 0 8px; }
   #panel p { margin: 0; color: var(--ink-2); }
   .split { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; height: 100%; }
@@ -160,6 +161,25 @@
   .types > div { font-size: 12px; color: var(--ink-2); min-width: 0; }
   .types svg { display: block; width: 100%; height: 48px; margin-bottom: 4px; }
   .types b { display: block; font-size: 13px; color: var(--ink); }
+  /* Find: plane names over the sky, with the camera behind when it's allowed */
+  #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #0b0c0f; }
+  #app[data-view=find] { --bg: #0b0c0f; --ink: #fff; --ink-2: #dfe3e8; --surface: rgba(16,18,22,.6); --line: rgba(255,255,255,.28); color: #fff; }
+  #app[data-view=find] header { position: relative; z-index: 2; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+  #app[data-view=find] header button { text-shadow: none; pointer-events: auto; }
+  #find { position: absolute; inset: 0; overflow: hidden; touch-action: none; background: linear-gradient(#16304f, #4a7399); }
+  #find.cam { background: linear-gradient(rgba(0,0,0,.45), transparent 22%, transparent 72%, rgba(0,0,0,.45)); }
+  .mk { position: absolute; left: 0; top: 0; will-change: transform; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+  .mk.dir { font-size: 13px; font-weight: 700; color: rgba(255,255,255,.85); pointer-events: none; }
+  .mk.dir span { position: absolute; transform: translate(-50%, -50%); }
+  button.mk { width: 48px; height: 48px; margin: -24px 0 0 -24px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: rgba(0,0,0,.12); color: #fff; font-weight: 400; }
+  button.mk.on { border-color: var(--warn); border-width: 3px; }
+  button.mk span { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px; line-height: 1.3; padding: 4px 10px; border-radius: 10px; background: rgba(10,12,16,.72); text-shadow: none; }
+  button.mk b { display: block; font-size: 14px; }
+  button.mk.bare span { display: none; }
+  #findBar { position: absolute; z-index: 2; left: calc(env(safe-area-inset-left) + var(--pad)); right: calc(env(safe-area-inset-right) + var(--pad)); bottom: calc(env(safe-area-inset-bottom) + var(--pad) * .8); display: flex; align-items: center; gap: 12px; }
+  #findArrow { flex: none; width: 40px; height: 40px; border-radius: 50%; background: rgba(10,12,16,.72); }
+  #findArrow path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  #findText { margin: 0; flex: 1; font-size: 14px; line-height: 1.35; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
   #ask { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; text-align: center; }
   #ask h1 { font-size: calc(var(--k) * .042); letter-spacing: -.02em; margin: 0 0 4px; }
   #ask div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: min(100%, 560px); }
@@ -185,9 +205,11 @@
 </style>
 </head>
 <body>
+<video id="cam" muted playsinline autoplay hidden></video>
 <div id="app" data-view="main">
   <header><div id="place">The sky above you</div><div id="status">
     <nav id="tabs" aria-label="Views">
+      <button type="button" data-view="find" aria-pressed="false">Find</button>
       <button type="button" data-view="radar" aria-pressed="false">Radar</button>
       <button type="button" data-view="board" aria-pressed="false">Board</button>
       <button type="button" data-view="log" aria-pressed="false">Log</button>
@@ -197,6 +219,7 @@
   <section id="pic"></section>
   <section id="stats"></section>
   <section id="panel"></section>
+  <section id="find"><div id="skyMarks"></div><div id="findBar"><span id="findArrow"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path d="M-7 0H6M1 -5L6 0L1 5"/></svg></span><p id="findText" role="status"></p><button id="camBtn" type="button" aria-pressed="false">Camera</button></div></section>
   <div id="alert" role="alert" hidden></div>
 </div>
 
@@ -649,17 +672,18 @@ function showNothing() {
 let view = 'main';
 function open(v) {
   if (v === 'main' && !hasLoc() && !locating) v = 'ask';
-  view = v; $('app').dataset.view = v;
+  const was = view; view = v; $('app').dataset.view = v;
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
   $('panel').innerHTML = ''; $('panel').scrollTop = 0;
   if (v === 'log') drawLog();
+  if (v === 'find') startFind(); else if (was === 'find') stopFind();
   if (v === 'board') pollWide();
   if (v === 'settings') drawSettings();
   if (v === 'ask') drawAsk();
   draw(true);
 }
 let closeTimer = 0;
-function idle() { clearTimeout(closeTimer); closeTimer = setTimeout(() => { if (view !== 'main' && view !== 'ask' && document.activeElement?.id !== 'addrInput') open('main'); }, view === 'board' ? 900e3 : 120e3); }   // a wall frame goes back to the display by itself
+function idle() { clearTimeout(closeTimer); closeTimer = setTimeout(() => { if (view !== 'main' && view !== 'ask' && !/Input$/.test(document.activeElement?.id || '')) open('main'); }, view === 'board' || view === 'find' ? 900e3 : 120e3); }   // a wall frame goes back to the display by itself
 
 function drawRadar() {
   if (!$('panel').firstChild) $('panel').innerHTML = '<div class="split"><div id="big"></div><div class="rows" id="rows"></div></div>';
@@ -984,6 +1008,135 @@ function drawAsk() {
   note = '';
 }
 
+/* ---------- Find: point the phone at the sky and see which plane is which ----------
+   The phone's orientation gives the direction the back camera faces. Each plane's bearing and height above the horizon
+   then lands on a spot on the screen. Vectors are [east, north, up]. */
+const FOV = 64;   // degrees across the long side of a phone's main camera in video, roughly
+/* Compasses point to magnetic north. Degrees to add for true north, every 10 degrees from 60S 180W (World Magnetic Model, end of 2026). */
+const DECL = [49,47,46,44,42,41,39,36,33,28,22,16,10,4,-1,-5,-10,-14,-20,-27,-35,-43,-51,-58,-64,-69,-73,-76,-77,-74,-62,-17,31,45,49,50,32,32,32,31,31,30,30,29,27,23,17,10,2,-4,-9,-12,-14,-17,-21,-27,-35,-42,-49,-54,-57,-58,-57,-52,-43,-29,-13,3,15,23,28,31,23,23,23,23,23,23,23,22,21,18,12,4,-5,-12,-17,-19,-20,-20,-22,-26,-32,-38,-43,-46,-46,-44,-38,-30,-20,-11,-3,4,10,15,19,22,17,18,18,18,17,17,17,16,16,13,6,-3,-12,-18,-22,-24,-24,-23,-21,-20,-23,-28,-31,-33,-32,-28,-22,-15,-8,-3,1,4,7,11,14,16,14,14,14,14,14,13,12,12,11,8,1,-7,-16,-21,-24,-24,-23,-19,-15,-11,-10,-12,-16,-18,-18,-15,-11,-7,-3,0,1,3,5,8,11,13,11,11,11,11,11,10,10,9,8,4,-2,-10,-17,-21,-22,-21,-17,-13,-8,-4,-2,-2,-5,-8,-9,-8,-6,-3,0,1,1,2,4,6,9,11,10,10,9,9,9,9,8,8,6,2,-4,-11,-17,-20,-19,-16,-12,-7,-4,-1,1,2,0,-2,-4,-4,-3,-2,0,0,0,0,2,5,7,9,9,9,9,9,9,9,8,7,5,0,-6,-12,-16,-18,-16,-12,-8,-4,-1,1,3,3,2,0,-1,-1,-1,-1,0,-1,-2,-2,0,3,6,8,8,9,9,10,10,10,9,7,4,-1,-7,-12,-15,-16,-13,-10,-6,-2,0,2,3,4,3,2,1,0,0,-1,-1,-2,-4,-4,-3,0,3,6,6,8,10,11,12,12,11,8,4,-2,-8,-13,-15,-14,-12,-8,-5,-1,1,3,4,5,5,4,3,2,1,0,-2,-4,-6,-7,-6,-4,0,3,4,7,10,12,14,14,13,10,5,-2,-9,-14,-15,-14,-12,-8,-5,-1,2,4,5,6,6,6,6,5,4,1,-2,-6,-9,-10,-9,-7,-4,0,2,6,10,13,15,16,15,11,5,-3,-11,-16,-18,-16,-14,-10,-6,-2,1,4,6,8,10,11,11,10,7,3,-2,-7,-11,-13,-12,-10,-6,-2,1,5,10,14,17,18,17,13,5,-6,-15,-21,-22,-21,-17,-13,-9,-4,1,5,9,12,15,17,18,17,13,6,-2,-9,-14,-16,-15,-12,-9,-4,-2,4,9,13,17,19,17,12,0,-14,-24,-29,-29,-27,-23,-18,-12,-6,0,6,12,17,22,26,29,29,25,16,3,-9,-16,-19,-18,-15,-11,-7];
+function declination(lat, lon) {
+  const y = Math.min(12.999, Math.max(0, (lat + 60) / 10)), x = ((lon + 180) / 10 + 36) % 36, i = Math.floor(y), j = Math.floor(x), v = (a, b) => DECL[a * 36 + b % 36], fy = y - i, fx = x - j;
+  return (v(i, j) * (1 - fx) + v(i, j + 1) * fx) * (1 - fy) + (v(i + 1, j) * (1 - fx) + v(i + 1, j + 1) * fx) * fy;
+}
+const turn = (a, b) => (a - b + 540) % 360 - 180;   // shortest way round from b to a
+const spin = ([x, y, z], deg) => { const a = toRad(deg), c = Math.cos(a), s = Math.sin(a); return [x * c + y * s, y * c - x * s, z]; };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const toward = (az, el) => { const a = toRad(az), e = toRad(el); return [Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), Math.sin(e)]; };
+let aim = null, north = null, nudge = 0, sensor = false, absolute = false, findNote = '', camStream = null, frame = 0;
+let look = { az: 0, el: 25 };   // used where there's no motion sensor
+const sideways = () => innerHeight >= innerWidth;   // the page has turned itself, see the portrait rule in the styles
+function onOrient(e) {
+  if (e.alpha == null || e.beta == null || absolute && e.type === 'deviceorientation') return;
+  if (e.type === 'deviceorientationabsolute') absolute = true;
+  const [a, b, g] = [e.alpha, e.beta, e.gamma].map(toRad), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
+  // The phone's own axes: x to its right, y to its top, z out of the screen.
+  const X = [ca * cg - sa * sb * sg, sa * cg + ca * sb * sg, -cb * sg], Y = [-sa * cb, ca * cb, sb], Z = [ca * sg + sa * sb * cg, sa * sg - ca * sb * cg, cb * cg];
+  if (e.webkitCompassHeading >= 0 && !(e.webkitCompassAccuracy < 0)) {
+    // iPhones start alpha anywhere. The compass gives the direction of the phone's top edge, which is only clear when that edge is near level.
+    if (Math.abs(sb) < .6) {
+      const off = turn(e.webkitCompassHeading + declination(CFG.lat, CFG.lon), Math.atan2(Y[0], Y[1]) * 180 / Math.PI);
+      north = north == null ? off : north + turn(off, north) * .04;
+    }
+  } else if (e.absolute || absolute) north = declination(CFG.lat, CFG.lon);
+  const t = toRad((window.orientation ?? screen.orientation?.angle ?? 0) + (sideways() ? 90 : 0)), c = Math.cos(t), s = Math.sin(t);
+  let right = X.map((x, i) => x * c - Y[i] * s), up = X.map((x, i) => x * s + Y[i] * c);
+  if (up[2] < -.5) { right = right.map(v => -v); up = up.map(v => -v); }
+  const next = { right, up, out: Z.map(v => -v) };
+  // Smooth out hand shake, but keep up with a real turn.
+  const k = aim && dot(aim.out, next.out) > .97 ? .25 : 1;
+  for (const n of ['right', 'up', 'out']) if (aim && k < 1) next[n] = next[n].map((v, i) => aim[n][i] + (v - aim[n][i]) * k);
+  aim = next;
+  if (!sensor) { sensor = true; findNote = ''; }
+}
+function gaze() {
+  if (sensor && aim) { const d = (north || 0) + nudge; return { right: spin(aim.right, d), up: spin(aim.up, d), out: spin(aim.out, d) }; }
+  return { right: toward(look.az + 90, 0), up: toward(look.az, look.el + 90), out: toward(look.az, look.el) };
+}
+async function startFind() {
+  aim = null; north = null; sensor = absolute = false; findNote = 'Starting…';
+  if (planes[0]) look = { az: planes[0].brg, el: Math.min(60, Math.max(12, planes[0].up)) };
+  cancelAnimationFrame(frame); frame = requestAnimationFrame(drawFind);
+  let ok = true;
+  try { if (window.DeviceOrientationEvent?.requestPermission) ok = await DeviceOrientationEvent.requestPermission() === 'granted'; } catch { ok = false; }
+  if (view !== 'find') return;
+  if (ok) { addEventListener('deviceorientationabsolute', onOrient); addEventListener('deviceorientation', onOrient); }
+  setTimeout(() => { if (!sensor) findNote = ok ? 'No motion sensor here, so drag to look around.' : 'Motion access is off, so drag to look around. To turn it on, reload the page and tap Allow.'; }, 1500);
+  if (ok && matchMedia('(pointer: coarse)').matches && SET.cam !== false) startCam();
+}
+function stopFind() {
+  cancelAnimationFrame(frame); stopCam(); $('skyMarks').innerHTML = '';
+  removeEventListener('deviceorientationabsolute', onOrient); removeEventListener('deviceorientation', onOrient);
+}
+async function startCam() {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } } });
+    if (view !== 'find') return s.getTracks().forEach(t => t.stop());
+    camStream = s; $('cam').srcObject = s; $('cam').hidden = false; $('cam').play?.().catch(() => {});
+    $('find').classList.add('cam');
+  } catch (e) { console.warn('camera', e.name); }
+  $('camBtn').setAttribute('aria-pressed', String(!!camStream));
+}
+function stopCam() {
+  camStream?.getTracks().forEach(t => t.stop()); camStream = null; $('cam').srcObject = null; $('cam').hidden = true;
+  $('find').classList.remove('cam'); $('camBtn').setAttribute('aria-pressed', 'false');
+}
+/* Pixels per unit of tangent, matching how the camera picture is cropped to fill the screen. */
+function focal() {
+  const v = $('cam'), w = innerWidth, h = innerHeight;
+  const long = camStream && v.videoWidth ? Math.max(v.videoWidth, v.videoHeight) * Math.max(w / v.videoWidth, h / v.videoHeight) : Math.max(w, h);
+  return long / 2 / Math.tan(toRad(FOV / 2));
+}
+function drawFind() {
+  if (view !== 'find') return;
+  frame = requestAnimationFrame(drawFind);
+  const box = $('skyMarks'), W = $('app').clientWidth, H = $('app').clientHeight, f = focal(), g = gaze(), t = Date.now(), keep = new Set();
+  const spot = v => { const d = dot(v, g.out); return { d, x: W / 2 + f * dot(v, g.right) / Math.max(d, .05), y: H / 2 - f * dot(v, g.up) / Math.max(d, .05) }; };
+  const inside = (s, m) => s.d > .15 && s.x > -m && s.x < W + m && s.y > -m && s.y < H + m;
+  const mark = (id, make) => { keep.add(id); let el = document.getElementById(id); if (!el) { box.insertAdjacentHTML('beforeend', make()); el = document.getElementById(id); } return el; };
+  for (let az = 0; az < 360; az += 15) {   // directions along the horizon
+    const s = spot(toward(az, 0)); if (!inside(s, 20)) continue;
+    mark('dir' + az, () => `<div class="mk dir" id="dir${az}"><span>${az % 45 ? '·' : point(az)}</span></div>`).style.transform = `translate(${s.x}px,${s.y}px)`;
+  }
+  const list = planes.map(p => tracks.get(p.hex)).filter(Boolean).map(s => now(s, t)).filter(p => p.up > 1).sort((a, b) => a.km - b.km).slice(0, 14);
+  const target = list.find(p => p.hex === (pin?.hex)) || list[0], placed = [];
+  let seen = 0;
+  for (const p of list) {
+    const s = spot(toward(p.brg, p.up)); if (!inside(s, 10)) continue;
+    seen++;
+    const el = mark('mk' + p.hex, () => `<button type="button" class="mk" id="mk${esc(p.hex)}" data-hex="${esc(p.hex)}"><span></span></button>`);
+    el.style.transform = `translate(${s.x.toFixed(1)}px,${s.y.toFixed(1)}px)`;
+    const html = `<b>${esc(label(p))}</b>${esc([typeName(p.type), dist(p.km)].filter(Boolean).join(', '))}`;
+    if (el.firstChild.dataset.t !== html) { el.firstChild.dataset.t = html; el.firstChild.innerHTML = html; }
+    el.classList.toggle('on', p === target);
+    el.classList.toggle('bare', placed.some(q => Math.abs(q.x - s.x) < 150 && Math.abs(q.y - s.y) < 50));
+    if (!el.classList.contains('bare')) placed.push(s);
+  }
+  [...box.children].forEach(el => { if (!keep.has(el.id)) el.remove(); });
+  let text = '', arrow = null;
+  if (!list.length) text = 'No planes to find right now.';
+  else if (seen) text = !sensor && findNote ? findNote : 'Tap a plane for its details. ' + (sensor ? 'If the names sit off to one side, drag to line them up.' : '');
+  else {
+    const v = toward(target.brg, target.up), x = dot(v, g.right), y = dot(v, g.up), side = Math.round(turn(target.brg, Math.atan2(g.out[0], g.out[1]) * 180 / Math.PI)), high = target.up - Math.asin(Math.max(-1, Math.min(1, g.out[2]))) * 180 / Math.PI;
+    arrow = Math.atan2(-y, x) * 180 / Math.PI;
+    const where = [Math.abs(side) > 12 && `turn ${Math.abs(side)}° ${side > 0 ? 'right' : 'left'}`, Math.abs(high) > 12 && (high > 0 ? 'look higher' : 'look lower')].filter(Boolean).join(' and ');
+    text = `For ${label(target)}, ${where || 'keep going the way the arrow points'}.` + (!sensor && findNote ? ' ' + findNote : '');
+  }
+  if ($('findText').textContent !== text) $('findText').textContent = text;
+  $('findArrow').style.visibility = arrow == null ? 'hidden' : ''; if (arrow != null) $('findArrow').style.transform = `rotate(${arrow}deg)`;
+}
+/* Dragging looks around without a sensor, or corrects the compass with one. */
+let drag = null;
+$('find').addEventListener('pointerdown', e => { if (!e.target.closest('#findBar button')) drag = { x: e.clientX, y: e.clientY }; });
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  let dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
+  if (sideways()) [dx, dy] = [dy, -dx];
+  const deg = 180 / Math.PI / focal();
+  if (sensor) nudge -= dx * deg / Math.max(.3, Math.hypot(gaze().out[0], gaze().out[1])); else look = { az: look.az - dx * deg, el: Math.max(-20, Math.min(89, look.el + dy * deg)) };
+});
+for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { drag = null; });
+$('camBtn').addEventListener('click', () => { SET.cam = !camStream; store.set('sky.settings', SET); if (camStream) stopCam(); else startCam(); });
+
 /* ---------- Taps ---------- */
 $('tabs').addEventListener('click', e => { const v = e.target.closest('button')?.dataset.view; if (v) open(v === view ? 'main' : v); });
 $('app').addEventListener('click', e => {
@@ -1020,7 +1173,7 @@ $('app').addEventListener('submit', async e => {
 });
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) hiddenAt = Date.now();
+  if (document.hidden) { hiddenAt = Date.now(); if (view === 'find') open('main'); }
   else if (!fixedPlace && hiddenAt && Date.now() - hiddenAt > 1800e3) open('ask');
   if (!document.hidden) { poll(); draw(true); keepAwake(); }
 });
