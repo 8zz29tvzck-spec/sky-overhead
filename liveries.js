@@ -23,6 +23,14 @@
     cross: () => `<path fill="#fff" d="M41 22 H59 V41 H78 V59 H59 V78 H41 V59 H22 V41 H41 Z"/>`,
     evaglobe: () => `<circle cx="50" cy="52" r="28" fill="#f39800"/><g fill="none" stroke="#fff" stroke-width="3"><ellipse cx="50" cy="52" rx="12" ry="28"/><path d="M22 52 H78 M27 38 H73 M27 66 H73"/></g>`,
     fern: () => { let t = '<path d="M14 92 Q40 60 92 10" fill="none" stroke="#fff" stroke-width="3"/>'; for (let i = 1; i < 12; i++) { const u = i / 12, x = 14 + 78 * u + 6 * Math.sin(u * 3), y = 92 - 82 * u + 4 * Math.sin(u * 3), w = 15 * (1 - u * .75), a = -45; t += `<ellipse cx="${(x - w * .55).toFixed(1)}" cy="${(y - w * .55).toFixed(1)}" rx="${(w * .7).toFixed(1)}" ry="${(w * .22).toFixed(1)}" transform="rotate(${a + 90} ${(x - w * .55).toFixed(1)} ${(y - w * .55).toFixed(1)})" fill="#fff"/><ellipse cx="${(x + w * .55).toFixed(1)}" cy="${(y + w * .55).toFixed(1)}" rx="${(w * .7).toFixed(1)}" ry="${(w * .22).toFixed(1)}" transform="rotate(${a + 90} ${(x + w * .55).toFixed(1)} ${(y + w * .55).toFixed(1)})" fill="#fff"/>`; } return t; },
+    phoenix: () => `<g fill="#d7141a"><path d="M30 80 C26 60 34 40 52 30 C48 40 48 48 52 54 C58 42 70 34 86 32 C74 40 66 50 62 62 C68 58 76 58 82 60 C70 64 60 72 54 84 C48 80 40 78 30 80 Z"/><circle cx="56" cy="22" r="5"/></g>`,
+    pualani: () => `<path fill="#fff" d="M70 16 C50 14 34 26 30 44 L22 52 L30 56 L28 62 L32 64 L30 70 C34 76 42 76 48 74 L50 92 L92 92 L92 30 C86 22 80 18 70 16 Z"/><g fill="#f3a5c4"><circle cx="70" cy="36" r="6"/><circle cx="78" cy="30" r="6"/><circle cx="80" cy="40" r="6"/><circle cx="72" cy="46" r="6"/><circle cx="64" cy="42" r="6"/></g><circle cx="72" cy="39" r="3" fill="#ffd200"/>`,
+    garuda: () => `<path fill="#fff" d="M50 70 C42 58 30 50 12 46 C24 42 36 44 46 50 C40 38 30 30 18 24 C34 24 46 32 52 44 C56 30 66 20 82 16 C72 26 64 38 62 50 C70 44 80 42 92 44 C76 50 62 58 56 70 Z"/><path fill="#fff" d="M46 74 L56 74 L52 90 Z"/>`,
+    peacock: () => `<path fill="#ff6a13" d="M20 80 C30 50 54 30 86 22 C70 34 58 48 52 64 Z"/><path fill="#ffc72c" d="M30 84 C42 62 62 48 92 42 C74 52 62 64 56 76 Z"/><path fill="#00a651" d="M40 88 C54 74 72 66 96 64 C80 70 68 78 62 88 Z"/><circle cx="24" cy="80" r="6" fill="#fff"/>`,
+    tiare: () => `<g transform="translate(50 52)">${[0, 72, 144, 216, 288].map(a => `<ellipse transform="rotate(${a}) translate(0 -18)" rx="10" ry="19" fill="#fff"/>`).join('')}<circle r="6" fill="#ffd200"/></g>`,
+    scoot: () => `<text x="50" y="60" text-anchor="middle" font-family="Helvetica Neue, Arial, sans-serif" font-weight="900" font-size="28" fill="#1b1b1b">scoot</text>`,
+    airasia: () => `<text x="50" y="60" text-anchor="middle" font-family="Helvetica Neue, Arial, sans-serif" font-style="italic" font-weight="800" font-size="24" fill="#fff">airasia</text>`,
+    brushwingGreen: () => `<g transform="translate(0 0)"><path fill="#00645a" d="M4 76 C30 55 58 44 97 42 C72 50 48 60 30 77 C44 71 60 69 75 71 C52 75 34 83 20 95 Z"/></g>`,
     crane: () => `<circle cx="50" cy="52" r="32" fill="none" stroke="#fff" stroke-width="5"/><path fill="#fff" d="M26 64 C38 52 52 46 68 46 L79 33 L83 37 L73 50 C65 60 52 65 38 65 Z"/>`,
     /* Australia, New Zealand and Pacific regulars */
     virgin: () => `<circle cx="24" cy="40" r="6.5" fill="#fff"/><path fill="#fff" d="M28 47 C40 45 56 51 70 61 C80 67 88 71 97 71 L95 77 C84 77 74 73 64 69 C54 65 40 61 30 59 C24 57 22 51 28 47 Z"/><path fill="#fff" d="M30 45 L46 20 L50 22 L36 47 Z"/><path fill="#fff" d="M47 20 C58 14 70 23 86 14 L86 31 C70 38 58 29 49 35 Z"/>`,
@@ -54,6 +62,7 @@
     usflag: () => `<rect width="100" height="100" fill="#fff"/>${[0, 1, 2, 3, 4, 5, 6].map(i => `<rect y="${41 + i * 8.4}" width="100" height="4.2" fill="#c30019"/>`).join('')}<path d="M0 0 L100 0 L100 41 L0 41 Z" fill="#0b2d64"/>`,
     pal: () => `<rect width="100" height="100" fill="#fff"/><path fill="#0038a8" d="M22 100 L66 0 L83 0 L39 100 Z"/><path fill="#ce1126" d="M39 100 L83 0 L100 0 L58 100 Z"/><ellipse cx="62" cy="44" rx="9" ry="10" fill="#fcd116"/>`,
     airindia: () => `<rect width="100" height="100" fill="#c8102e"/><path fill="none" stroke="#d4a03a" stroke-width="4" d="M58 92 L58 50 C58 32 64 22 71 18 C78 22 84 32 83 50 L81 92"/>`,
+    facets: () => { const cols = ['#bd8b13', '#d6b46a', '#8c6a2f', '#e8d3a2', '#a67c2e', '#6e5124']; let t = `<rect width="100" height="100" fill="#d6b46a"/>`; let k = 0; for (let y = 0; y < 100; y += 20) for (let x = 0; x < 110; x += 20) { t += `<path d="M${x} ${y} L${x + 20} ${y} L${x + 10} ${y + 20} Z" fill="${cols[k++ % 6]}"/><path d="M${x + 10} ${y + 20} L${x + 30} ${y + 20} L${x + 20} ${y} Z" fill="${cols[(k + 2) % 6]}"/>`; } return t; },
     jetstarNew: () => `<rect width="100" height="100" fill="#ff5115"/><polygon fill="#fff" points="${star(62, 40, 26, 10.5)}"/>`,
     anzBlack: () => `<rect width="100" height="100" fill="#111"/>`,
   };
@@ -62,11 +71,11 @@
   const TOP = {
     QTR: { name: 'Qatar Airways', fin: '#5c0632', logo: 'oryx', title: 'QATAR AIRWAYS', titleColor: '#5c0632', wrap: 'top', rear: '\u0627\u0644\u0642\u0637\u0631\u064a\u0629' },
     SIA: { name: 'Singapore Airlines', fin: '#1b2a5a', logo: 'sqbird', title: 'SINGAPORE AIRLINES', titleColor: '#1b2a5a', engine: '#1b2a5a', cheat: ['#1b2a5a', '#f0ab00'] },
-    CPA: { name: 'Cathay Pacific', fin: '#00645a', logo: 'brushwing', title: 'CATHAY PACIFIC', titleColor: '#00645a' },
+    CPA: { name: 'Cathay Pacific', fin: '#00645a', logo: 'brushwing', title: 'CATHAY PACIFIC', titleColor: '#00645a', belly: '#c9cfd3', noseLogo: 'brushwingGreen' },
     UAE: { name: 'Emirates', finArt: 'emirates', title: 'Emirates', titleColor: '#b08d48', titleFont: 'Georgia, serif', titleStyle: 'italic', rear: '\u0637\u064a\u0631\u0627\u0646 \u0627\u0644\u0625\u0645\u0627\u0631\u0627\u062a', belly: '#e6e9ed', tip: '#d71921' },
     ANA: { name: 'ANA', fin: '#13448f', logo: 'ana', title: 'ANA', titleColor: '#13448f', cheat: ['#13448f', '#00a0e9'] },
     THY: { name: 'Turkish Airlines', fin: '#c8102e', logo: 'turkish', title: 'TURKISH AIRLINES', titleColor: '#1b2a5a' },
-    KAL: { name: 'Korean Air', fin: '#ffffff', logo: 'taegeuk', title: 'KOREAN AIR', titleColor: '#1b3f8c', top: '#a9cbe8' },
+    KAL: { name: 'Korean Air', fin: '#ffffff', logo: 'taegeuk', title: 'KOREAN AIR', titleColor: '#1b3f8c', top: '#a9cbe8', rear: '\ub300\ud55c\ud56d\uacf5' },
     AFR: { name: 'Air France', fin: '#ffffff', finArt: 'airfrance', title: 'AIRFRANCE', titleColor: '#002157' },
     JAL: { name: 'Japan Airlines', fin: '#ffffff', logo: 'tsuru', title: 'JAPAN AIRLINES', titleColor: '#1b1b1b' },
     CHH: { name: 'Hainan Airlines', fin: '#c8102e', logo: 'hainan', title: 'HAINAN AIRLINES', titleColor: '#c8102e' },
@@ -86,18 +95,26 @@
     FJI: { name: 'Fiji Airways', finArt: 'tapa', title: 'FIJI AIRWAYS', titleColor: '#2b1d16' },
     ANG: { name: 'Air Niugini', fin: '#c8102e', logo: 'bop', title: 'AIR NIUGINI', titleColor: '#1b1b1b' },
     MAS: { name: 'Malaysia Airlines', fin: '#ffffff', logo: 'wau', title: 'MALAYSIA', titleColor: '#002e6d', cheat: ['#002e6d', '#cc0000'] },
-    THA: { name: 'Thai Airways', fin: '#4f1e6e', logo: 'orchid', title: 'THAI', titleColor: '#4f1e6e' },
+    THA: { name: 'Thai Airways', fin: '#4f1e6e', logo: 'orchid', title: 'THAI', titleColor: '#4f1e6e', rear: '\u0e01\u0e32\u0e23\u0e1a\u0e34\u0e19\u0e44\u0e17\u0e22', wrap: 'small' },
     PAL: { name: 'Philippine Airlines', finArt: 'pal', title: 'PHILIPPINE AIRLINES', titleColor: '#0038a8' },
     HVN: { name: 'Vietnam Airlines', fin: '#00566b', logo: 'lotus', title: 'VIETNAM AIRLINES', titleColor: '#00566b' },
-    CAL: { name: 'China Airlines', fin: '#ffffff', logo: 'blossom', title: 'CHINA AIRLINES', titleColor: '#1b3f8c' },
-    CES: { name: 'China Eastern', fin: '#ffffff', logo: 'swallow', title: 'CHINA EASTERN', titleColor: '#1a3f8f' },
-    CSN: { name: 'China Southern', fin: '#1d63b5', logo: 'kapok', title: 'CHINA SOUTHERN', titleColor: '#1d63b5' },
+    CAL: { name: 'China Airlines', fin: '#ffffff', logo: 'blossom', title: 'CHINA AIRLINES', titleColor: '#1b3f8c', rear: '\u4e2d\u83ef\u822a\u7a7a' },
+    CES: { name: 'China Eastern', fin: '#ffffff', logo: 'swallow', title: 'CHINA EASTERN', titleColor: '#1a3f8f', rear: '\u4e2d\u56fd\u4e1c\u65b9\u822a\u7a7a' },
+    CSN: { name: 'China Southern', fin: '#1d63b5', logo: 'kapok', title: 'CHINA SOUTHERN', titleColor: '#1d63b5', rear: '\u4e2d\u56fd\u5357\u65b9\u822a\u7a7a' },
     AIC: { name: 'Air India', finArt: 'airindia', title: 'AIR INDIA', titleColor: '#c8102e' },
     UAL: { name: 'United', fin: '#002244', logo: 'globe', title: 'UNITED', titleColor: '#002244', belly: '#0033a0', engine: '#002244' },
     DAL: { name: 'Delta', fin: '#0b1f4b', logo: 'widget', title: 'DELTA', titleColor: '#0b1f4b' },
     AAL: { name: 'American Airlines', finArt: 'usflag', title: 'American', titleColor: '#0b2d64' },
     ACA: { name: 'Air Canada', fin: '#111111', logo: 'maple', title: 'AIR CANADA', titleColor: '#111111' },
     LAN: { name: 'LATAM', fin: '#1b0088', logo: 'latam', title: 'LATAM', titleColor: '#1b0088' },
+    CCA: { name: 'Air China', fin: '#ffffff', logo: 'phoenix', title: 'AIR CHINA', titleColor: '#1b1b1b', rear: '\u4e2d\u56fd\u56fd\u9645\u822a\u7a7a\u516c\u53f8', rearColor: '#1b1b1b' },
+    TGW: { name: 'Scoot', fin: '#ffd200', logo: 'scoot', title: 'scoot', titleColor: '#1b1b1b', titleWeight: 900, engine: '#ffd200' },
+    XAX: { name: 'AirAsia X', fin: '#e31d1a', logo: 'airasia', title: 'airasia', titleColor: '#e31d1a', titleStyle: 'italic', engine: '#e31d1a', belly: '#e31d1a' },
+    ETD: { name: 'Etihad', finArt: 'facets', title: 'ETIHAD', titleColor: '#8c6a2f', rear: '\u0627\u0644\u0627\u062a\u062d\u0627\u062f', engine: '#e8e1d2' },
+    HAL: { name: 'Hawaiian Airlines', fin: '#5a2c86', logo: 'pualani', title: 'Hawaiian', titleColor: '#5a2c86', titleFont: 'Georgia, serif', titleStyle: 'italic', wrap: 'small' },
+    GIA: { name: 'Garuda Indonesia', fin: '#0a6e8a', logo: 'garuda', title: 'Garuda Indonesia', titleColor: '#0a6e8a', titleStyle: 'italic' },
+    ALK: { name: 'SriLankan Airlines', fin: '#0b2d87', logo: 'peacock', title: 'SriLankan', titleColor: '#0b2d87', engine: '#0b2d87' },
+    THT: { name: 'Air Tahiti Nui', fin: '#00a0b0', logo: 'tiare', title: 'AIR TAHITI NUI', titleColor: '#00a0b0', wrap: 'small' },
   };
 
   // Sister airlines that fly the same livery.
@@ -284,7 +301,8 @@
     const title = t ? `<text x="${f1(tx)}" y="${f1(ty)}" font-family="${L.titleFont || 'Helvetica Neue, Arial, sans-serif'}" font-style="${L.titleStyle || 'normal'}" font-weight="${L.titleWeight || 800}" font-size="${f1(fs)}" letter-spacing="${L.titleFont ? 0 : f1(fs * .07)}" fill="${L.titleColor}">${esc(t)}${L.title2 ? `<tspan fill="${L.title2Color || L.titleColor}" font-weight="${L.title2Weight || 400}">${esc(L.title2)}</tspan>` : ''}</text>` : '';
     const sub = L.sub ? `<text x="${f1(tx + t.length * fs * .74 + r * .25)}" y="${f1(ty)}" font-family="Helvetica Neue, Arial, sans-serif" font-size="${f1(r * .17)}" font-style="italic" fill="#39424f">${esc(L.sub)}</text>` : '';
 
-    const rearT = L.rear ? `<text x="${f1(F.xN + F.L * .62)}" y="${f1(ty)}" text-anchor="end" font-family="Geeza Pro, Noto Naskh Arabic, Arial, sans-serif" font-weight="700" font-size="${f1(fs * 1.1)}" fill="${L.rearColor || L.titleColor}" direction="rtl">${esc(L.rear)}</text>` : '';
+    const rearT = L.rear ? `<text x="${f1(F.xN + F.L * .62)}" y="${f1(ty)}" text-anchor="end" font-family="Geeza Pro, Noto Naskh Arabic, PingFang SC, Hiragino Sans, Apple SD Gothic Neo, Thonburi, Arial, sans-serif" font-weight="700" font-size="${f1(fs * 1.1)}" fill="${L.rearColor || L.titleColor}">${esc(L.rear)}</text>` : '';
+    const noseLogo = L.noseLogo ? `<g transform="translate(${f1(tx + t.length * fs * .78 + r * .15)} ${f1(ty - fs * 1.05)}) scale(${(fs * 1.25 / 100).toFixed(3)})">${LOGOS[L.noseLogo]()}</g>` : '';
     const B = F.finBox;
     const finInner = L.finArt
       ? `<g transform="translate(${f1(B.x)} ${f1(B.y)}) scale(${f1(B.w / 100)} ${f1(B.h / 100)})">${FINS[L.finArt]()}</g>`
@@ -312,7 +330,7 @@
       <path d="${F.cockpit}" fill="#252c36"/>
       <path d="M${f1(F.paneX[0])} ${f1(F.c - r * .72)} V${f1(F.c - r * .3)} M${f1(F.paneX[1])} ${f1(F.c - r * .74)} V${f1(F.c - r * .4)}" stroke="${bodyCol}" stroke-width="1.6"/>
       <g fill="none" stroke="${outline}" stroke-width="1.2">${doors}</g>
-      ${title}${sub}${rearT}
+      ${title}${sub}${rearT}${noseLogo}
       ${F.ttail ? '' : `<path d="${F.stab}" fill="${L.stab || '#e4e8ec'}" stroke="${outline}" stroke-width="1.2"/>`}
       <path d="${F.fin}" fill="${fin}" stroke="${fin === '#ffffff' ? outline : fin}" stroke-width="1.2"/>
       <g clip-path="url(#${id}f)">${finInner}</g>
