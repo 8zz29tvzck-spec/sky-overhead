@@ -84,7 +84,7 @@
     SWR: { name: 'Swiss', fin: '#e60205', logo: 'cross', title: 'SWISS', titleColor: '#1b1b1b' },
     EVA: { name: 'EVA Air', fin: '#059c47', logo: 'evaglobe', title: 'EVA AIR', titleColor: '#00704a', cheat: ['#00704a', '#f39800'] },
     BAW: { name: 'British Airways', finArt: 'ba', title: 'BRITISH AIRWAYS', titleColor: '#1b2a5a', belly: '#1b2a5a' },
-    QFA: { name: 'Qantas', fin: '#e40202', logo: 'kangaroo', title: 'QANTAS', titleColor: '#1b1b1b', sub: 'Spirit of Australia', wrap: true },
+    QFA: { name: 'Qantas', fin: '#e40202', logo: 'kangaroo', title: 'QANTAS', titleColor: '#1b1b1b', titleScale: 1.3, titleSpacing: .12, sub: 'Spirit of Australia', wrap: 'curve' },
     DLH: { name: 'Lufthansa', fin: '#05164d', logo: 'crane', title: 'Lufthansa', titleColor: '#05164d', engine: '#05164d', titleStyle: 'normal' },
     /* Airlines common in Australia and New Zealand */
     VOZ: { name: 'Virgin Australia', fin: '#e20508', logo: 'virgin', title: 'virgin', titleColor: '#cc0a2f', title2: ' australia', title2Color: '#5b6470', titleWeight: 700, wrap: 'small' },
@@ -252,9 +252,10 @@
     const logoS = Math.min(finH * .9, ((tTE + xE) / 2 - (fx0 + tLE) / 2) * .8) / 100;
     const wrap = P([[fx0 - L * .085, bot + 6], [xE + 12, c + r * .35], [xE + 12, top - 10], [fx0 - L * .01, top - 10], 'Z']);
     const wrapTop = `M${f1(X(.58))} ${f1(top - 10)} Q${f1(X(.72))} ${f1(top + r * .1)} ${f1(X(.82))} ${f1(c + r * .15)} L${f1(xE + 12)} ${f1(c + r * .3)} L${f1(xE + 12)} ${f1(top - 10)} Z`;
+    const wrapCurve = `M${f1(fx0 - L * .012)} ${f1(top - 10)} L${f1(fx0 - L * .012)} ${f1(top + 1)} C${f1(fx0 - L * .03)} ${f1(c - r * .1)} ${f1(X(.79))} ${f1(bot - r * .25)} ${f1(X(.77))} ${f1(bot + 8)} L${f1(xE + 12)} ${f1(bot + 8)} L${f1(xE + 12)} ${f1(top - 10)} Z`;
     const wrapSmall = P([[fx0 + L * .02, top - 10], [fx0 - L * .03, top + 2], `Q${f1(fx0 + L * .06)} ${f1(c - r * .15)}`, [xE + 12, c + r * .1], [xE + 12, top - 10], 'Z']);
 
-    return { L, r, xN, xE, c, top, bot, nl, d, cockpit, paneX, doors, doorW, doorH, doorY, rows, winW, winH, wing, tip, fairing, engines, rear, props, wingHigh, highWing: a.wing === 'high', fin, stab, finBox, tailBox, logoC, logoS, wrap, wrapSmall, wrapTop, ttail: a.ttail, chevron: a.chevron, flat: a.flat, decks: a.decks };
+    return { L, r, xN, xE, c, top, bot, nl, d, cockpit, paneX, doors, doorW, doorH, doorY, rows, winW, winH, wing, tip, fairing, engines, rear, props, wingHigh, highWing: a.wing === 'high', fin, stab, finBox, tailBox, logoC, logoS, wrap, wrapSmall, wrapTop, wrapCurve, ttail: a.ttail, chevron: a.chevron, flat: a.flat, decks: a.decks };
   }
 
   function propNacelle(e, col, outline, gid) {
@@ -287,7 +288,7 @@
      tail: the logo is the tail itself, stretched over the fin. badge: centred on the fin.
      map: [[layer colour, new colour or null to drop], ...] matched to the nearest layer colour. s: size factor. */
   const TL = {
-    QFA: { k: 'QFA', s: 1.35, map: [['#e40202', null], ['#e2c1c0', null]] },
+    QFA: { k: 'QFA', s: 1.45, flip: true, dy: .05, dx: -.03, map: [['#e40202', null], ['#e2c1c0', null]] },
     VOZ: { k: 'VOZ', s: 1.1, map: [['#e20508', null]] },
     JST: { k: 'JST', s: .9 },
     ANZ: { k: 'ANZ', map: [['#242021', '#ffffff'], ['#fefefe', null]], s: .95 },
@@ -352,7 +353,7 @@
       const circ = `M${f1(X - R)} ${f1(Y)}a${f1(R)} ${f1(R)} 0 1 0 ${f1(2 * R)} 0a${f1(R)} ${f1(R)} 0 1 0 ${f1(-2 * R)} 0z`;
       inner = `<path d="${circ}" fill="${spec.disc}"/><g transform="translate(${f1(X)} ${f1(Y)}) scale(.86) translate(${f1(-X)} ${f1(-Y)})"><path d="${circ}${T.l[0][1]}" fill="${spec.invert}" fill-rule="evenodd"/></g>`;
     }
-    return `<g transform="translate(${f1(F.logoC[0])} ${f1(F.logoC[1])}) scale(${k.toFixed(4)}) translate(${f1(-cx)} ${f1(-cy)}) scale(.5)">${inner}</g>`;
+    return `<g transform="translate(${f1(F.logoC[0] + F.r * (spec.dx || 0) * 10)} ${f1(F.logoC[1] + F.r * (spec.dy || 0) * 10)}) scale(${(spec.flip ? -k : k).toFixed(4)} ${k.toFixed(4)}) translate(${f1(-cx)} ${f1(-cy)}) scale(.5)">${inner}</g>`;
   }
 
   let uid = 0;
@@ -380,8 +381,9 @@
     fs = Math.min(fs, room / Math.max(1, t.length * .66));
     const ty = F.decks === 2 ? F.c - r * .1 : F.c - r * .5;
     if (F.decks === 2) fs = Math.min(fs, r * .3);
-    const title = t ? `<text x="${f1(tx)}" y="${f1(ty)}" font-family="${L.titleFont || 'Helvetica Neue, Arial, sans-serif'}" font-style="${L.titleStyle || 'normal'}" font-weight="${L.titleWeight || 800}" font-size="${f1(fs)}" letter-spacing="${L.titleFont ? 0 : f1(fs * .07)}" fill="${L.titleColor}">${esc(t)}${L.title2 ? `<tspan fill="${L.title2Color || L.titleColor}" font-weight="${L.title2Weight || 400}">${esc(L.title2)}</tspan>` : ''}</text>` : '';
-    const sub = L.sub ? `<text x="${f1(tx + t.length * fs * .74 + r * .25)}" y="${f1(ty)}" font-family="Helvetica Neue, Arial, sans-serif" font-size="${f1(r * .17)}" font-style="italic" fill="#39424f">${esc(L.sub)}</text>` : '';
+    fs *= L.titleScale || 1;
+    const title = t ? `<text x="${f1(tx)}" y="${f1(ty)}" font-family="${L.titleFont || 'Helvetica Neue, Arial, sans-serif'}" font-style="${L.titleStyle || 'normal'}" font-weight="${L.titleWeight || 800}" font-size="${f1(fs)}" letter-spacing="${L.titleFont ? 0 : f1(fs * (L.titleSpacing || .07))}" fill="${L.titleColor}">${esc(t)}${L.title2 ? `<tspan fill="${L.title2Color || L.titleColor}" font-weight="${L.title2Weight || 400}">${esc(L.title2)}</tspan>` : ''}</text>` : '';
+    const sub = L.sub ? `<text x="${f1(tx + t.length * fs * (.74 + (L.titleSpacing || .07) - .07) + r * .25)}" y="${f1(ty)}" font-family="Helvetica Neue, Arial, sans-serif" font-size="${f1(r * .17)}" font-style="italic" fill="#39424f">${esc(L.sub)}</text>` : '';
 
     const rearT = L.rear ? `<text x="${f1(F.xN + F.L * .62)}" y="${f1(ty)}" text-anchor="end" font-family="Geeza Pro, Noto Naskh Arabic, PingFang SC, Hiragino Sans, Apple SD Gothic Neo, Thonburi, Arial, sans-serif" font-weight="700" font-size="${f1(fs * 1.1)}" fill="${L.rearColor || L.titleColor}">${esc(L.rear)}</text>` : '';
     const noseLogo = L.noseLogo ? `<g transform="translate(${f1(tx + t.length * fs * .78 + r * .15)} ${f1(ty - fs * 1.05)}) scale(${(fs * 1.25 / 100).toFixed(3)})">${LOGOS[L.noseLogo]()}</g>` : '';
@@ -405,7 +407,7 @@
       <path d="${F.d}" fill="${bodyCol}" stroke="${outline}" stroke-width="1.5"/>
       ${clip(`${L.top ? `<rect x="0" y="0" width="1000" height="${f1(F.c - r * .05)}" fill="${L.top}"/>` : ''}
         <rect x="0" y="${f1(F.c + r * .56)}" width="1000" height="${f1(r)}" fill="${L.belly || '#e6e9ed'}"/>
-        ${L.wrap ? `<path d="${L.wrap === 'small' ? F.wrapSmall : L.wrap === 'top' ? F.wrapTop : F.wrap}" fill="${L.wrapColor || fin}"/>` : ''}
+        ${L.wrap ? `<path d="${L.wrap === 'small' ? F.wrapSmall : L.wrap === 'top' ? F.wrapTop : L.wrap === 'curve' ? F.wrapCurve : F.wrap}" fill="${L.wrapColor || fin}"/>` : ''}
         ${L.bodyLogo ? `<g transform="translate(${f1(F.xN + F.L * .79)} ${f1(F.c - r * 1.05)}) scale(${(r * 1.5 / 100).toFixed(3)})">${LOGOS[L.bodyLogo]()}</g>` : ''}
         <rect x="0" y="${f1(F.top - 2)}" width="1000" height="${f1(r * 2 + 4)}" fill="url(#${id}s)"/>`)}
       ${cheat}
