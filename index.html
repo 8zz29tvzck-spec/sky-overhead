@@ -316,7 +316,7 @@ const DAILY = 480, FREE = 120;
 const budget = () => { const d = new Date().toISOString().slice(0, 10), b = store.get('sky.budget', null); return b?.d === d ? b : { d, n: 0 }; };
 let feedLimited = true, failures = 0, lastOk = 0, lastTry = 0, loading = false;
 function waitMs() {
-  if (failures) return [60e3, 120e3, 300e3][Math.min(failures, 3) - 1];
+  if (failures) return [30e3, 60e3, 120e3, 300e3][Math.min(failures, 4) - 1];
   if (!feedLimited) return 30e3;
   const { n } = budget();
   if (n < FREE) return 31e3;
@@ -587,7 +587,7 @@ function drawRadar() {
     const raw = getRoute(p), r = checkRoute(raw, p);
     const what = r?.from && r?.to ? `${r.from.code} to ${r.to.code}, ${raw.airline}` : [raw?.airline, typeName(p.type)].filter(Boolean).join(', ') || 'Unknown aircraft';
     return `<button type="button" class="row${p.hex === shown ? ' on' : ''}" data-hex="${esc(p.hex)}"><b>${esc(label(p))}</b><span>${esc(what)}</span><span>${fmt(Math.round(p.altFt * U().altK / 100) * 100)} ${U().alt.toLowerCase()} · ${dist(p.km)} ${p.dir}</span></button>`;
-  }).join('') || '<p>No planes nearby right now.</p>';
+  }).join('') || `<p>${CFG.demo || lastOk && !stale() ? 'No planes nearby right now.' : hasLoc() ? 'Waiting for flight data. This page keeps trying by itself.' : 'Set a location in Settings first.'}</p>`;
   if ($('rows').dataset.h !== rows) { $('rows').dataset.h = rows; $('rows').innerHTML = rows; }
 }
 
