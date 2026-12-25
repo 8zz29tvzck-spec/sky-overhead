@@ -281,7 +281,7 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-const SET = { units: 'metric', theme: 'auto', show: 'all', turns: 'off', nights: 'quiet', alerts: 'off', watch: ['emergency', 'military', 'rare'], words: [], ...store.get('sky.settings', {}) };
+const SET = { units: 'metric', theme: 'auto', show: 'all', turns: 'off', nights: 'quiet', lead: '30', alerts: 'off', watch: ['emergency', 'military', 'rare'], words: [], ...store.get('sky.settings', {}) };
 if (q.get('theme')) SET.theme = q.get('theme');
 
 /* Tail and cheatline colour for each airline (ICAO code). Approximate brand colours from public liveries;
@@ -929,7 +929,7 @@ function boardRows() {
   for (const w of wide) {
     const raw = getRoute(w); if (raw === undefined) loading = true;
     const p = now(w, t), r = checkRoute(raw, p); if (!r) continue;
-    const base = { cs: p.callsign, flight: raw.flightNo || p.callsign, airline: raw.airline || '', type: typeName(p.type), t: p.type };
+    const base = { cs: p.callsign, flight: raw.flightNo || p.callsign, airline: raw.airline || airlineOf(p), type: typeName(p.type), t: p.type };
     if (boardTab === 'in' && near(r.to)) {
       const km = distKm(p.lat, p.lon, r.to.lat, r.to.lon), min = landingIn(km, p, r.to);
       const off = Math.abs((bearing(p.lat, p.lon, r.to.lat, r.to.lon) - p.hdg + 540) % 360 - 180);
@@ -989,7 +989,7 @@ async function pollFollow() {
       f.failed = false;
     } catch (e) { f.failed = true; }
   }));
-  followBusy = false; saveFollows(); draw(true); followAlerts();
+  followBusy = false; saveFollows(); draw(true);
 }
 /* Where a followed flight is, and when it should land. */
 function trip(f) {
@@ -1069,7 +1069,7 @@ function followAlerts() {
   if (SET.alerts === 'off' || alertUntil) return;
   for (const f of follows) {
     const v = trip(f), min = (v.eta - Date.now()) / 60e3;
-    if (!f.air || !(min < 32) || f.told && Date.now() - f.told < 6 * 3600e3) continue;
+    if (!f.air || !(min < (+SET.lead || 30) + 2) || f.told && Date.now() - f.told < 6 * 3600e3) continue;
     f.told = Date.now(); saveFollows();
     const no = v.raw?.flightNo || f.no || f.cs;
     return banner(`${no} lands in about ${spell(min)}`, [v.r?.from && `From ${v.r.from.city}`, v.r?.to && `into ${v.r.to.city} at ${clock12(v.eta)}`].filter(Boolean).join(' '), 'data-goto="follow"');
@@ -1219,6 +1219,7 @@ function drawSettings() {
     <div class="set"><span>Alerts</span>${opts('alerts', [['off', 'Off'], ['quiet', 'On screen'], ['chime', 'Chime'], ['speak', 'Chime and voice']])}</div>
     ${SET.alerts === 'off' ? '' : `<div class="set"><span>Alert me to</span><div class="chips">${Object.entries(WATCH).map(([k, [t]]) => `<button type="button" data-watch="${k}" aria-pressed="${SET.watch.includes(k)}">${t}</button>`).join('')}${SET.words.map((w, i) => `<button type="button" data-word="${i}" aria-pressed="true" aria-label="Remove ${esc(w)}">${esc(w)} ×</button>`).join('')}</div></div>
     ${SET.alerts === 'quiet' ? '' : `<div class="set"><span>At night</span>${opts('nights', [['quiet', 'No sound 10pm to 7am'], ['loud', 'Sound all night']])}</div>`}
+    <div class="set"><span>Followed flight</span>${opts('lead', [['30', '30 min before landing'], ['60', '1 hour'], ['90', '1½ hours']])}</div>
     <div class="set"><span>Also watch</span><form class="word"><input id="wordInput" type="text" autocomplete="off" placeholder="Flight, airline, aircraft or registration" aria-label="Flight, airline, aircraft or registration to watch"><button type="submit">Add</button></form></div>
     <p class="credit">Alerts work while this page is open.${SET.alerts === 'quiet' ? '' : ' Tap the screen once after opening it so sound can play, and check the phone isn’t on silent.'}</p>`}
     <div class="set"><span>Colours</span>${opts('theme', [['auto', 'Dark at night'], ['day', 'Always light'], ['night', 'Always dark']])}</div>
@@ -1513,7 +1514,7 @@ if (!fixedPlace) {
   if (back?.gps) startGps(); else if (Number.isFinite(back?.lat)) useHome(back); else if (!q.has('follow')) open('ask');
 }
 if (q.has('follow')) { boardTab = 'follow'; open('board'); addFollow(q.get('follow')).then(bad => { if (bad && $('followMsg')) $('followMsg').textContent = bad; }); }
-poll(); setInterval(() => { poll(); if (view === 'board') pollWide(); pollFollow(); pollWeather(); draw(); checkAlerts(); tip(); }, 1000);
+poll(); setInterval(() => { poll(); if (view === 'board') pollWide(); pollFollow(); pollWeather(); draw(); checkAlerts(); followAlerts(); tip(); }, 1000);
 keepAwake();
 
 /* A wall frame stays open for weeks, so load new versions of this page by itself. */
