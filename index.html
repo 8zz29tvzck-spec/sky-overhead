@@ -145,6 +145,10 @@
   .cols li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .cols ul { list-style: none; margin: 0; padding: 0; }
   .cols li span { color: var(--ink-2); white-space: nowrap; }
+  #rewind { display: flex; align-items: center; gap: 12px; margin: 0 4px 8px; font-size: 13px; }
+  #rewind[hidden] { display: none; }
+  #rewind input { flex: 1; min-width: 0; height: 32px; margin: 0; accent-color: var(--ink); touch-action: pan-x; }
+  #rewind b { min-width: 9.5em; font-variant-numeric: tabular-nums; }
   #next p { margin: 0 4px 6px; font-size: 13px; }
   #next b { color: var(--ink); }
   .boardHead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -495,6 +499,8 @@ function take(list, now) {
     tracks.set(a.hex, sample(a, now, trail));
   }
   for (const hex of tracks.keys()) if (!seen.has(hex)) tracks.delete(hex);
+  past.push({ t: now, list: [...tracks.values()] });
+  while (past[0].t < now - 3600e3) past.shift();
 }
 const sample = (a, now, trail) => ({
       hex: a.hex, callsign: (a.flight || '').trim(), type: a.t || '', reg: a.r || '', cat: a.category || '',
@@ -554,6 +560,12 @@ function demoList() {
 }
 
 /* ---------- Which plane to show ---------- */
+/* The last hour of answers, so the radar can go back to see which plane that was. Cleared when the place changes. */
+let past = [], back = 0;   // back: minutes ago the radar is showing
+function thenList(at) {
+  const i = past.findLastIndex ? past.findLastIndex(x => x.t <= at) : past.map(x => x.t <= at).lastIndexOf(true), snap = past[Math.max(0, i)];
+  return snap ? snap.list.map(s => now(s, Math.max(s.t, Math.min(at, s.t + 90e3)))).filter(wanted).sort((a, b) => a.km - b.km) : [];
+}
 let around = [];   // everything the feed gave us; `planes` is the part near enough to show
 let planes = [], shown = null, pin = null;
 const wanted = p => SET.show === 'all' || (isFlight(p.callsign) && !['heli', 'light'].includes(familyOf(p.type, p.cat)));
@@ -662,7 +674,7 @@ function radarSVG(big) {
     if (p.km > R) continue;
     const [x, y] = xy(p.km, p.brg), on = p.hex === shown, f = big ? .75 : 1.3;
     out += `<g class="p${on ? ' on' : ''}" data-hex="${esc(p.hex)}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">${big ? '<circle r="11" style="fill:transparent;stroke:none"/>' : ''}<path transform="rotate(${p.hdg}) scale(${f})" d="${PLANE}"/>${big && (R < 60 || on) ? `<text y="15">${esc(label(p))}</text>` : ''}</g>`;
-    if (big) out += `<polyline class="trail" points="${[...p.trail, [p.lat, p.lon]].map(([la, lo]) => xy(distKm(CFG.lat, CFG.lon, la, lo), bearing(CFG.lat, CFG.lon, la, lo)).map(v => v.toFixed(1)).join()).join(' ')}"/>`;
+    if (big && !back) out += `<polyline class="trail" points="${[...p.trail, [p.lat, p.lon]].map(([la, lo]) => xy(distKm(CFG.lat, CFG.lon, la, lo), bearing(CFG.lat, CFG.lon, la, lo)).map(v => v.toFixed(1)).join()).join(' ')}"/>`;
   }
   return `<svg class="radar" viewBox="-108 -112 216 220" role="img" aria-label="${around.filter(p => p.km <= R).length} planes nearby">${out}</svg>`;
 }
@@ -775,7 +787,7 @@ function showNothing() {
 let view = 'main';
 function open(v) {
   if (v === 'main' && !hasLoc() && !locating) v = 'ask';
-  const was = view; view = v; $('app').dataset.view = v;
+  back = 0; const was = view; view = v; $('app').dataset.view = v;
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
   $('panel').innerHTML = ''; $('panel').scrollTop = 0;
   if (v === 'log') drawLog();
@@ -789,12 +801,20 @@ let closeTimer = 0;
 function idle() { clearTimeout(closeTimer); closeTimer = setTimeout(() => { if (view !== 'main' && view !== 'ask' && !/Input$/.test(document.activeElement?.id || '')) open('main'); }, view === 'board' || view === 'find' ? 900e3 : 120e3); }   // a wall frame goes back to the display by itself
 
 function drawRadar() {
-  if (!$('panel').firstChild) $('panel').innerHTML = '<div class="split"><div id="big"></div><div class="rows"><div class="boardHead" id="ranges"></div><div id="next"></div><div id="rows"></div></div></div>';
+  const live = around, at = Date.now() - back * 60e3;
+  if (back) around = thenList(at);
+  try { drawRadarAt(at); } finally { around = live; }
+}
+function drawRadarAt(at) {
+  if (!$('panel').firstChild) $('panel').innerHTML = '<div class="split"><div id="big"></div><div class="rows"><div class="boardHead" id="ranges"></div><div id="rewind" hidden><input id="backInput" type="range" min="0" max="60" step="1" value="0" aria-label="Minutes ago"><b></b></div><div id="next"></div><div id="rows"></div></div></div>';
+  const span = past.length ? Math.min(60, Math.floor((Date.now() - past[0].t) / 60e3)) : 0;
+  $('rewind').hidden = span < 2; $('backInput').min = -span; $('backInput').max = 0; $('backInput').value = -back;
+  $('rewind').lastChild.textContent = back ? `${clock12(at)}, ${back} min ago` : 'Now';
   $('big').innerHTML = radarSVG(true);
   const range = Math.max(RANGES[SET.range] || 0, CFG.radiusNm) * 1.852, pick = Object.keys(RANGES).filter(k => !RANGES[k] || RANGES[k] > CFG.radiusNm)
     .map(k => `<button type="button" data-range="${k}" aria-pressed="${(SET.range || 'near') === k}">${dist(Math.round((RANGES[k] || CFG.radiusNm) * 1.852))}</button>`).join('');
   if ($('ranges').dataset.h !== pick) { $('ranges').dataset.h = pick; $('ranges').innerHTML = pick; }
-  const next = comingUp().slice(0, 1).map(n => `<p><b>Coming up:</b> ${esc(nextText(n))}</p>`).join('');
+  const next = (back ? [] : comingUp()).slice(0, 1).map(n => `<p><b>Coming up:</b> ${esc(nextText(n))}</p>`).join('');
   if ($('next').innerHTML !== next) $('next').innerHTML = next;
   const rows = around.filter(p => p.km < range).slice(0, 20).map(p => {
     const raw = getRoute(p), r = checkRoute(raw, p);
@@ -1191,14 +1211,14 @@ const FACTS = {
 };
 const LANDS = [['VH', 'Australia'], ['ZK', 'New Zealand'], ['N', 'United States'], ['G', 'United Kingdom'], ['9V', 'Singapore'], ['9M', 'Malaysia'], ['A6', 'United Arab Emirates'], ['A7', 'Qatar'], ['JA', 'Japan'], ['HL', 'South Korea'], ['PK', 'Indonesia'], ['HS', 'Thailand'], ['VN', 'Vietnam'], ['RP', 'Philippines'], ['VT', 'India'], ['DQ', 'Fiji'], ['P2', 'Papua New Guinea'], ['C', 'Canada'], ['D', 'Germany'], ['F', 'France'], ['4R', 'Sri Lanka'], ['TC', 'Turkey'], ['CC', 'Chile'], ['YJ', 'Vanuatu']];
 const landOf = reg => !reg ? '' : /^B-(H|K|L)/.test(reg) ? 'Hong Kong' : /^B-\d{5}$/.test(reg) ? 'Taiwan' : /^B-/.test(reg) ? 'China' : /^N\d/.test(reg) ? 'United States' : LANDS.find(([p]) => p !== 'N' && reg.startsWith(p + '-'))?.[1] || '';
-let infoHex = '';
+let infoHex = '', infoPast = null, infoAt = 0;   // infoPast: the plane as it was, when opened from the rewound radar
 function drawInfo() {
-  const s = tracks.get(infoHex); if (!s) { if (!$('panel').firstChild) open('main'); return; }   // keep the page up if the plane goes out of range while it's being read
-  const p = now(s, Date.now()), raw = getRoute(p), route = checkRoute(raw, p), own = getOwner(p), type = p.type || own?.type || '', reg = p.reg || own?.reg || '', icao = isFlight(p.callsign) ? p.callsign.slice(0, 3) : '', airline = airlineOf(p), f = FACTS[type], seen = LOG.data.planes[p.hex];
+  const s = infoPast || tracks.get(infoHex); if (!s) { if (!$('panel').firstChild) open('main'); return; }   // keep the page up if the plane goes out of range while it's being read
+  const p = infoPast || now(s, Date.now()), raw = getRoute(p), route = checkRoute(raw, p), own = getOwner(p), type = p.type || own?.type || '', reg = p.reg || own?.reg || '', icao = isFlight(p.callsign) ? p.callsign.slice(0, 3) : '', airline = airlineOf(p), f = FACTS[type], seen = LOG.data.planes[p.hex];
   const m = v => SET.units === 'allmetric' || SET.units === 'metric' ? `${v} m` : `${Math.round(v * 3.2808)} ft`, rows = [
     ['Route', route?.from && route?.to ? `${route.from.city} to ${route.to.city}${Number.isFinite(route.from.lat) && Number.isFinite(route.to.lat) ? ', ' + dist(distKm(route.from.lat, route.from.lon, route.to.lat, route.to.lon)) : ''}` : ''],
     ['Registration', [reg, landOf(reg)].filter(Boolean).join(', ')], ['Registered to', own?.owner && own.owner !== airline ? own.owner : ''],
-    ['Right now', `${fmt(Math.round(p.altFt * U().altK / 100) * 100)} ${U().alt.toLowerCase()}, ${fmt(Math.round(p.kt * U().spdK))} ${U().spd.toLowerCase()}, heading ${WORDS[point(p.hdg)]}`],
+    [infoPast ? 'At ' + clock12(infoAt) : 'Right now', `${fmt(Math.round(p.altFt * U().altK / 100) * 100)} ${U().alt.toLowerCase()}, ${fmt(Math.round(p.kt * U().spdK))} ${U().spd.toLowerCase()}, heading ${WORDS[point(p.hdg)]}${infoPast ? `, ${dist(p.km)} away` : ''}`],
     ['Seats', f?.[0]], ['Size', f && `${m(f[1])} long, ${m(f[2])} ${familyOf(type) === 'heli' ? 'rotor' : 'wingspan'}`], ['Range', f && `about ${dist(f[3])}`], ['In service since', f?.[4]],
     ['Seen here', seen?.n ? `${seen.n === 1 ? 'today for the first time' : `on ${seen.n} days`}${seen.km != null ? `, closest ${dist(seen.km)}` : ''}` : ''],
   ].filter(x => x[1]);
@@ -1260,7 +1280,7 @@ let gpsWatch = null;
 function moveTo(lat, lon) {
   const far = !hasLoc() || distKm(CFG.lat, CFG.lon, lat, lon) > 5;
   CFG.lat = lat; CFG.lon = lon;
-  if (far) { tracks.clear(); lastOk = 0; if (!failures) lastTry = 0; }
+  if (far) { tracks.clear(); past = []; lastOk = 0; if (!failures) lastTry = 0; }
   poll(); draw(true);
 }
 function useHome(h) { stopGps(); locating = false; CFG.place = h.label || ''; setPlaceName(CFG.place); moveTo(h.lat, h.lon); }
@@ -1447,7 +1467,7 @@ $('tabs').addEventListener('click', e => { const v = e.target.closest('button')?
 $('app').addEventListener('click', e => {
   const hit = e.target.closest('[data-hex]'), set = e.target.closest('[data-set]');
   if (e.target.closest('#mini')) open('radar');
-  else if (view === 'main' && shown && e.target.closest('#pic, #flight')) { infoHex = shown; open('info'); }
+  else if (view === 'main' && shown && e.target.closest('#pic, #flight')) { infoHex = shown; infoPast = null; open('info'); }
   else if (e.target.dataset.share) shareFlight(e.target.dataset.share, e.target);
   else if (e.target.closest('[data-tip]')) { $('alert').hidden = true; alertUntil = 0; }
   else if (e.target.dataset.close) open('main');
@@ -1456,6 +1476,7 @@ $('app').addEventListener('click', e => {
     SET.words = on ? SET.words.filter(x => x.toLowerCase() !== w.toLowerCase()) : [...SET.words, w].slice(-20); if (!on && SET.alerts === 'off') SET.alerts = 'quiet';
     alerted.set(infoHex, Date.now()); store.set('sky.settings', SET); draw(true);
   }
+  else if (hit && back && view === 'radar') { infoHex = hit.dataset.hex; infoPast = thenList(Date.now() - back * 60e3).find(p => p.hex === infoHex) || null; infoAt = Date.now() - back * 60e3; open('info'); }
   else if (hit) { pin = { hex: hit.dataset.hex, until: Date.now() + 300e3 }; shown = pin.hex; $('alert').hidden = true; open('main'); }
   else if (e.target.dataset.range) { SET.range = e.target.dataset.range; store.set('sky.settings', SET); $('rows').innerHTML = ''; $('rows').dataset.h = ''; draw(true); }
   else if (e.target.closest('[data-trip]') && !e.target.closest('button')) { globePick = e.target.closest('[data-trip]').dataset.trip; drawGlobe(); }
@@ -1471,6 +1492,7 @@ $('app').addEventListener('click', e => {
   else if (e.target.id === 'useGps') { CFG.place = ''; setPlaceName(''); CFG.lat = CFG.lon = NaN; tracks.clear(); lastOk = 0; locating = true; open('main'); startGps(); }
   else if (e.target.id === 'useHome') { useHome(store.get(HOME_KEY, null)); open('main'); }
 });
+$('panel').addEventListener('input', e => { if (e.target.id === 'backInput') { back = -e.target.value; draw(true); } });
 /* Address entry: look up with OpenStreetMap's Nominatim (one search per submit). */
 $('app').addEventListener('submit', async e => {
   e.preventDefault();
