@@ -916,8 +916,8 @@ async function pollWide() {
 /* Minutes to landing: present speed until the last 60 km, then a typical approach. A plane heading away from the airport
    close by still has to come round for its final approach, and one that is high still has to come down. Checked against real Sydney landings. */
 function landingIn(km, p, to) {
-  const v = Math.max(p.kt * 1.852, 260); if (km > 60) return (km * (km > 500 ? 1.03 : 1) - 60) / v * 60 + 11;
-  let min = km / Math.min(v, 420) * 60 * 1.15 + 1;
+  const v = Math.max(p.kt * 1.852, 260); if (km > 60) return (km * (km > 500 ? 1.03 : 1) - 60) / v * 60 + 12.5;
+  let min = km / Math.min(v, 420) * 60 * 1.15 + 1 + Math.min(1.5, Math.max(0, (km - 15) / 13));   // the last part is lining up with the runway
   if (km < 45 && p.altFt > 1500 && Math.abs(turn(bearing(p.lat, p.lon, to.lat, to.lon), p.hdg)) > 75) min = Math.max(min, (Math.max(0, 26 - km) + 30) / Math.min(v, 480) * 60 + 3);
   return km < 25 ? Math.max(min, p.altFt / 640) : min;
 }
@@ -929,7 +929,7 @@ function boardRows() {
   for (const w of wide) {
     const raw = getRoute(w); if (raw === undefined) loading = true;
     const p = now(w, t), r = checkRoute(raw, p); if (!r) continue;
-    const base = { cs: p.callsign, flight: raw.flightNo || p.callsign, airline: raw.airline || '', type: typeName(p.type) };
+    const base = { cs: p.callsign, flight: raw.flightNo || p.callsign, airline: raw.airline || '', type: typeName(p.type), t: p.type };
     if (boardTab === 'in' && near(r.to)) {
       const km = distKm(p.lat, p.lon, r.to.lat, r.to.lon), min = landingIn(km, p, r.to);
       const off = Math.abs((bearing(p.lat, p.lon, r.to.lat, r.to.lon) - p.hdg + 540) % 360 - 180);
@@ -946,9 +946,9 @@ function boardRows() {
 function drawBoard() {
   if (!$('boardRows')) $('panel').innerHTML = `<div class="boardHead"><button type="button" data-tab="in">Arrivals</button><button type="button" data-tab="out">Departures</button><button type="button" data-tab="follow">Follow a flight</button><p></p></div><div id="boardRows"></div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === boardTab)));
-  document.querySelector('.boardHead p').textContent = boardTab === 'follow' ? '' : 'Estimated times. Tap a flight to follow it.';
-  if (boardTab === 'follow') return drawFollow();
-  const { rows, loading } = boardRows(), el = $('boardRows');
+  if (boardTab === 'follow') { document.querySelector('.boardHead p').textContent = ''; return drawFollow(); }
+  const { rows, loading } = boardRows(), el = $('boardRows'), star = rows.find(r => ['A388', 'B744', 'B748', 'A346', 'B77L', 'A35K'].includes(r.t));
+  document.querySelector('.boardHead p').textContent = star ? `Worth a look: ${star.flight}, ${star.type}, ${star.time}` : 'Estimated times. Tap a flight to follow it.';
   if (!rows.length) {
     const text = loading || !wideAt && Date.now() - wideTry < 27e3 ? 'Looking for flights…' : Date.now() - wideAt > 300e3 ? 'The board needs live data, which isn’t available right now. It keeps trying.' : `No ${boardTab === 'in' ? 'arrivals' : 'departures'} in the air near here right now.`;
     if (el.textContent !== text) el.innerHTML = `<p>${text}</p>`;
